@@ -57,3 +57,54 @@ Loon 会缓存插件，改完在「插件」页面对该插件点一次更新/�
 
 - 原版作者：可莉 🅥、VirgilClyne
 - 原版地址：https://kelee.one/Tool/Loon/Lpx/Block_HTTPDNS.lpx
+
+---
+
+## Loon/Meituan.lpx
+
+美团 / 美团外卖 App 净化插件，**从 ZenmoFeiShi 的 Quantumult X 片段移植**
+（原文件：[Qx/MT.snippet](https://github.com/ZenmoFeiShi/Qx/blob/main/MT.snippet)、脚本 `MT.js`）。
+脚本本体托管在本仓库：`Loon/Meituan.js`。
+
+### 做了什么
+
+拦截（`[Rule]`，29 条 IP-CIDR + 4 条 IP-CIDR6 + 13 条 DOMAIN + 1 条 DOMAIN-WILDCARD）：
+
+- `shark-*.meituan.com` / `shark.dianping.com` / `shark-wm.sankuai.com` 埋点上报
+- `mquic-*.meituan.com`（美团 HTTP/3 上报通道）
+- `httpdns*.meituan.com`、`dnspod.meituan.httpdns.*.qcloud.com` 及对应 HTTPDNS 服务器 IP
+
+改写（`[Script]`，8 条 `http-response`）：
+
+| 接口 | 效果 |
+|---|---|
+| `apimobile…/aggroup/indexTab` | 首页 tab 去掉「视频」「小团」（保留 homepage / mine 才动手）|
+| `feedguess…/lycoris/scene/(gwc_feed1_2265\|personalcenter_2154)` | 信息流清空 |
+| `mt-personalcenter…/usercenter/display` | 「我的」页去掉 `mine_cross_recommend` |
+| `apimobile…/searchpage/defaultword` | 搜索默认词 / 热词清空 |
+| `apimobile…/searchpage/hotword/…/hotrecommend/` | 热搜词条里的 V2 热词卡片 + AI 气泡清空 |
+| `assistify…/assistant/getAppClientHornConfig` | AI 技能列表清空 |
+| `mop…/mop/entry/shoppingCartEntry` | 购物车页 `topBannerArea` 清空 |
+| `mop…/api/entryModule/startupPicture` | 开屏图 `startupPicArea` 清空 |
+
+### 与 QX 原版的差异
+
+- QX 的 `url reject` 直接换成 `[Rule]` 层的 `DOMAIN` / `IP-CIDR … no-resolve`，语义等价，不需要 MITM 解密。
+- `[Mitm] hostname` 只留 5 个真正要脚本解密的主机（去掉了原片段里的 httpdns 主机，它们已在规则层 REJECT）。
+- 没有加全局 `AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT`：实测 `apimobile.meituan.com` 不带 `Alt-Svc`，不走 QUIC。
+- 脚本逻辑与原版一致，只在 `console.log` 加了 `MTQX` 前缀日志（`Loon → 日志` 里能看到 `MTQX indexTab -> 已改写` 之类）。
+
+### 使用
+
+```ini
+[Plugin]
+https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, enabled=true
+```
+
+脚本地址（插件里已写死，无需手动添加）：
+`https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js`
+
+### Credits
+
+- 原作者：TG@ZenMoFiShi（[ZenmoFeiShi/Qx](https://github.com/ZenmoFeiShi/Qx)）
+- Loon 移植：本仓库

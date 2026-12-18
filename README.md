@@ -74,17 +74,18 @@ Loon 会缓存插件，改完在「插件」页面对该插件点一次更新/�
 - `mquic-*.meituan.com`（美团 HTTP/3 上报通道）
 - `httpdns*.meituan.com`、`dnspod.meituan.httpdns.*.qcloud.com` 及对应 HTTPDNS 服务器 IP
 
-改写（`[Script]`，8 条 `http-response`）：
+改写（`[Script]`，9 条 `http-response`）：
 
 | 接口 | 效果 |
 |---|---|
 | `apimobile…/aggroup/indexTab` | 首页 tab 去掉「视频」「小团」（保留 homepage / mine 才动手）|
 | `feedguess…/lycoris/scene/…` | 信息流清空（购物车 `gwc_feed1_2265`、我的页 `personalcenter_2154`、待收货/待使用 `dsh_feed_2506`，以及其他 scene 名带 `feed` 的场景）|
-| `mt-personalcenter…/usercenter/display` | 「我的」页去掉 `mine_cross_recommend` |
+| `mt-personalcenter…/usercenter/display` | 「我的」页去掉 `mine_cross_recommend`；「我的服务」里的「开发票」（`identification = kaifapiao`）；「我的钱包」下方的广告卡片位（`bizEntrances`：月付/借钱/备用金/额度）|
 | `apimobile…/searchpage/defaultword` | 搜索默认词 / 热词清空 |
 | `apimobile…/searchpage/hotword/…/hotrecommend/` | 热搜词条里的 V2 热词卡片 + AI 气泡清空 |
 | `assistify…/assistant/getAppClientHornConfig` | AI 技能列表清空 |
 | `mop…/mop/entry/shoppingCartEntry` | 购物车页 `topBannerArea` 清空 |
+| `mop…/mop/entry/ordercenterUseEntry` | 订单页顶部券提示横幅 `ordercenterArea`（「神抢手免单券已到账 / 立即使用」）清空 |
 | `mop…/api/entryModule/startupPicture` | 开屏图 `startupPicArea` 清空 |
 
 ### 与 QX 原版的差异
@@ -94,6 +95,9 @@ Loon 会缓存插件，改完在「插件」页面对该插件点一次更新/�
 - 没有加全局 `AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT`：实测 `apimobile.meituan.com` 不带 `Alt-Svc`，不走 QUIC。
 - 脚本逻辑与原版一致，只在 `console.log` 加了 `MTQX` 前缀日志（`Loon → 日志` 里能看到 `MTQX indexTab -> 已改写` 之类）。
 - 信息流分支在原版的 `gwc_feed1_2265` / `personalcenter_2154` 之外多覆盖了待收货/待使用页的 `dsh_feed_2506`，并用 `scene` 名里含 `feed` 的通用规则兵底（后续新增的 feed 场景自动生效）；没有命中时不改响应。`[Script]` 正则相应放宽成整个 `lycoris/scene/`，具体清哪些由脚本里的名单决定。
+- 「我的」页额外做了两处精简：「我的服务」去掉「开发票」那一栏（其余工具项保留），「我的钱包」清空下方广告卡片位 `bizEntrances`。
+- 新增订单页顶部横幅清理：`ordercenterUseEntry` 的 `ordercenterArea`（神抢手免单券到账提示横幅）置空，只删展示位，`status` 等业务字段不动。
+- 所有分支都是「非破坏式」：结构对不上（字段不存在或已为空）就 `$done({})` 原样放行，不会把真已清过的接口再包裹一次。
 
 ### 使用
 

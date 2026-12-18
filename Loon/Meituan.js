@@ -5,7 +5,9 @@
 const mtqxUrl = (typeof $request !== "undefined" && $request && $request.url) || "";
 const mtqxHideTabs = ["video", "xiaotuan"];
 const mtqxKeepTabs = ["homepage", "mine"];
-const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154"];
+const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154", "dsh_feed_2506"];
+// 兜底：scene 名里带 feed 的（dsh_feed_2506 之外的待收货/待使用、我的页等信息流分页场景）一并清空
+const mtqxFeedSceneRe = /(^|_)feed/i;
 const mtqxMineHide = ["mine_cross_recommend"];
 const mtqxSearchHide = ["EntranceHotwordsV2Hotwords", "EntranceHotwordsV2ContentCard"];
 
@@ -32,7 +34,12 @@ function mtqxTab(obj) {
 
 function mtqxFeed(obj) {
   const m = mtqxUrl.match(/\/lycoris\/scene\/([A-Za-z0-9_]+)/);
-  if (!m || mtqxFeedScenes.indexOf(m[1]) < 0) return false;
+  if (!m) return false;
+  const scene = m[1];
+  if (mtqxFeedScenes.indexOf(scene) < 0 && !mtqxFeedSceneRe.test(scene)) {
+    mtqxLog("feed 场景 " + scene + " 不在清理列表");
+    return false;
+  }
   if (!mtqxIsObj(obj) || !Array.isArray(obj.data)) return false;
   obj.data = [];
   obj.bottom = true;

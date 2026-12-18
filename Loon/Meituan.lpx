@@ -1,8 +1,8 @@
 #!name=美团 App 净化
-#!desc=屏蔽美团/美团外卖的 HTTPDNS、shark 埋点、mquic 上报域名，并改写首页 tab、信息流、我的页、搜索热词、启动图、购物车入口等接口。移植自 ZenmoFeiShi 的 Quantumult X 片段（MT.snippet / MT.js）。
+#!desc=屏蔽美团/美团外卖的 HTTPDNS、shark 埋点、mquic 上报域名，并改写首页 tab、信息流（首页/购物车/我的页/待收货待使用）、我的页、搜索热词、启动图、购物车入口等接口。移植自 ZenmoFeiShi 的 Quantumult X 片段（MT.snippet / MT.js）。
 #!author=ZenmoFeiShi (Loon port)
 #!homepage=https://github.com/LeBron93/loon-rules
-#!date=2026-12-17
+#!date=2026-12-18
 #!tag=去广告
 
 [Rule]
@@ -55,7 +55,7 @@ IP-CIDR6, 2402:4e00:40:40::2:373/128, REJECT, no-resolve
 
 [Script]
 http-response ^https?:\/\/apimobile\.meituan\.com\/aggroup\/indexTab script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_首页Tab,enable=true
-http-response ^https?:\/\/feedguess\.meituan\.com\/lycoris\/scene\/(gwc_feed1_2265|personalcenter_2154)(\?|$) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_信息流,enable=true
+http-response ^https?:\/\/feedguess\.meituan\.com\/lycoris\/scene\/ script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_信息流,enable=true
 http-response ^https?:\/\/mt-personalcenter\.meituan\.com\/usercenter\/display script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_我的页,enable=true
 http-response ^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/defaultword script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_搜索默认词,enable=true
 http-response ^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/hotword\/city\/divide\/hotrecommend\/ script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_搜索热词,enable=true

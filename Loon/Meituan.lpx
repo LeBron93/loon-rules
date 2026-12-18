@@ -1,5 +1,5 @@
 #!name=美团 App 净化
-#!desc=屏蔽美团/美团外卖的 HTTPDNS、shark 埋点、mquic 上报域名，并改写首页 tab、信息流（首页/购物车/我的页/待收货待使用）、我的页（去掉开发票、钱包下方广告位）、搜索热词、启动图、购物车入口、订单页顶部免单横幅等接口。移植自 ZenmoFeiShi 的 Quantumult X 片段（MT.snippet / MT.js）。
+#!desc=屏蔽美团/美团外卖的 HTTPDNS、shark 埋点、mquic 上报域名，并改写首页 tab、信息流（首页/购物车/我的页/待收货待使用）、我的页（去掉「我的服务」整个区块：开发票/小美评审团等；钱包保留）、搜索热词、启动图、购物车入口、订单页顶部免单横幅等接口。移植自 ZenmoFeiShi 的 Quantumult X 片段（MT.snippet / MT.js）。
 #!author=ZenmoFeiShi (Loon port)
 #!homepage=https://github.com/LeBron93/loon-rules
 #!date=2026-12-18

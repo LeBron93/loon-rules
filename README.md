@@ -79,7 +79,7 @@ Loon 会缓存插件，改完在「插件」页面对该插件点一次更新/�
 | 接口 | 效果 |
 |---|---|
 | `apimobile…/aggroup/indexTab` | 首页 tab 去掉「视频」「小团」（保留 homepage / mine 才动手）|
-| `feedguess…/lycoris/scene/(gwc_feed1_2265\|personalcenter_2154)` | 信息流清空 |
+| `feedguess…/lycoris/scene/…` | 信息流清空（购物车 `gwc_feed1_2265`、我的页 `personalcenter_2154`、待收货/待使用 `dsh_feed_2506`，以及其他 scene 名带 `feed` 的场景）|
 | `mt-personalcenter…/usercenter/display` | 「我的」页去掉 `mine_cross_recommend` |
 | `apimobile…/searchpage/defaultword` | 搜索默认词 / 热词清空 |
 | `apimobile…/searchpage/hotword/…/hotrecommend/` | 热搜词条里的 V2 热词卡片 + AI 气泡清空 |
@@ -93,6 +93,7 @@ Loon 会缓存插件，改完在「插件」页面对该插件点一次更新/�
 - `[Mitm] hostname` 只留 5 个真正要脚本解密的主机（去掉了原片段里的 httpdns 主机，它们已在规则层 REJECT）。
 - 没有加全局 `AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT`：实测 `apimobile.meituan.com` 不带 `Alt-Svc`，不走 QUIC。
 - 脚本逻辑与原版一致，只在 `console.log` 加了 `MTQX` 前缀日志（`Loon → 日志` 里能看到 `MTQX indexTab -> 已改写` 之类）。
+- 信息流分支在原版的 `gwc_feed1_2265` / `personalcenter_2154` 之外多覆盖了待收货/待使用页的 `dsh_feed_2506`，并用 `scene` 名里含 `feed` 的通用规则兵底（后续新增的 feed 场景自动生效）；没有命中时不改响应。`[Script]` 正则相应放宽成整个 `lycoris/scene/`，具体清哪些由脚本里的名单决定。
 
 ### 使用
 

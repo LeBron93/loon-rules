@@ -1,7 +1,8 @@
 // 美团 App 净化 · Loon 版
 // 移植自 Quantumult X：ZenmoFeiShi/Qx 的 MT.snippet + MT.js
 // 差异：在 QX 原逻辑上额外做了几处“界面精简”：待收货/待使用等信息流 scene、我的页的「我的服务」区块、
-// 订单页顶部免单横幅、饿了么/购物车横幅等；钱包原样保留。
+// 首页顶部促销横幅（newSimplifiedPromotionArea 等）、入口规则横幅、订单页顶部免单横幅、饿了么/购物车横幅等。
+// 钱包默认原样保留；只有插件参数 walletOptimize 打开时，才清空「我的钱包」里的金融入口 bizEntrances。
 // 逻辑与 QX 原脚本一致，只额外加了 console.log（前缀 MTQX）便于在 Loon 日志里核对是否命中。
 
 const mtqxUrl = (typeof $request !== "undefined" && $request && $request.url) || "";
@@ -12,6 +13,13 @@ const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154", "dsh_feed_2506"
 const mtqxFeedSceneRe = /(^|_)feed/i;
 const mtqxMineHide = ["mine_cross_recommend", "mine_serviceV3"];
 const mtqxSearchHide = ["EntranceHotwordsV2Hotwords", "EntranceHotwordsV2ContentCard"];
+// 首页顶部大促/促销横幅（aggroup/homepage/display 各模块 proxyData.resourcesMap 下）
+const mtqxHomeBannerAreas = [
+  "newSimplifiedPromotionArea",
+  "simplifiedPromotionBannerArea",
+  "simplifiedMainPromotionShowgroundArea",
+  "simplifiedSidePromotionShowgroundArea"
+];
 
 function mtqxLog(s) {
   try {
@@ -21,6 +29,35 @@ function mtqxLog(s) {
 
 function mtqxIsObj(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// 读取 Loon 插件参数（[Argument] 里的开关）。
+// 容错：$argument 可能是 undefined / 字符串 / 对象 / JSON 字符串，任何不确定形态一律按“关”处理。
+function mtqxSwitchOn(key) {
+  let a;
+  try {
+    a = (typeof $argument === "undefined") ? null : $argument;
+  } catch (e) {
+    return false;
+  }
+  if (typeof a === "string") {
+    const s = a.trim();
+    if (!s) return false;
+    if (s === "true") return true;
+    if (s.charAt(0) === "{") {
+      try {
+        a = JSON.parse(s);
+      } catch (e) {
+        return false;
+      }
+    } else {
+      return new RegExp(key + "\\s*[=:]\\s*(true|1|on)", "i").test(s);
+    }
+  }
+  if (!mtqxIsObj(a)) return false;
+  const v = a[key];
+  if (v === true || v === 1) return true;
+  return typeof v === "string" && /^(true|1|on)$/i.test(v.trim());
 }
 
 function mtqxTab(obj) {
@@ -52,12 +89,46 @@ function mtqxFeed(obj) {
 
 function mtqxMine(obj) {
   if (!mtqxIsObj(obj) || !Array.isArray(obj.children)) return false;
+  let changed = false;
   const kept = obj.children.filter(c => !(mtqxIsObj(c) && mtqxMineHide.indexOf(c.name) >= 0));
-  if (kept.length === obj.children.length) return false;
-  const drop = obj.children.length - kept.length;
-  obj.children = kept;
-  mtqxLog("我的页去掉 " + drop + " 个区块");
-  return true;
+  if (kept.length !== obj.children.length) {
+    mtqxLog("我的页去掉 " + (obj.children.length - kept.length) + " 个区块");
+    obj.children = kept;
+    changed = true;
+  }
+  // 钱包优化：默认关；开关打开时清空「我的钱包」里的金融入口卡片（月付/借钱/备用金/额度），钱包本身与 walletMainPageLink 保留
+  if (mtqxSwitchOn("walletOptimize")) {
+    obj.children.forEach(c => {
+      if (!mtqxIsObj(c) || c.name !== "mine_walletV3") return;
+      const w = c.data && c.data.wallet;
+      if (mtqxIsObj(w) && Array.isArray(w.bizEntrances) && w.bizEntrances.length) {
+        mtqxLog("钱包优化=开，清空 bizEntrances " + w.bizEntrances.length + " 项");
+        w.bizEntrances = [];
+        changed = true;
+      }
+    });
+  }
+  return changed;
+}
+
+// 首页横幅：清空 data.modules[*].proxyData.resourcesMap 下的促销横幅 area
+function mtqxHome(obj) {
+  const mods = obj && obj.data && obj.data.modules;
+  if (!Array.isArray(mods)) return false;
+  let changed = false;
+  mods.forEach(m => {
+    if (!mtqxIsObj(m)) return;
+    const res = m.proxyData && m.proxyData.resourcesMap;
+    if (!mtqxIsObj(res)) return;
+    mtqxHomeBannerAreas.forEach(k => {
+      if (Array.isArray(res[k]) && res[k].length) {
+        mtqxLog("首页模块 " + (m.name || "?") + " 清空 " + k + " " + res[k].length + " 项");
+        res[k] = [];
+        changed = true;
+      }
+    });
+  });
+  return changed;
 }
 
 function mtqxDefaultWord(obj) {
@@ -157,6 +228,8 @@ function mtqxClearArea(root, key) {
     else if (/\/mop\/entry\/ordercenterUseEntry/.test(mtqxUrl)) { name = "ordercenter"; changed = mtqxClearArea(obj, "ordercenterArea"); }
     else if (/\/mop\/entry\/shoppingCartEntry/.test(mtqxUrl)) { name = "cartEntry"; changed = mtqxClearArea(obj, "topBannerArea"); }
     else if (/\/entryModule\/startupPicture/.test(mtqxUrl)) { name = "startupPicture"; changed = mtqxClearArea(obj, "startupPicArea"); }
+    else if (/\/aggroup\/homepage\/display/.test(mtqxUrl)) { name = "homepage"; changed = mtqxHome(obj); }
+    else if (/\/api\/entry\/indexLayer/.test(mtqxUrl)) { name = "indexLayer"; changed = mtqxClearArea(obj, "rulesArea"); }
   } catch (e) {
     changed = false;
     mtqxLog(name + " 处理异常: " + e);

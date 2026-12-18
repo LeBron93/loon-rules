@@ -1,5 +1,5 @@
 #!name=美团 App 净化
-#!desc=屏蔽美团/美团外卖的 HTTPDNS、shark 埋点、mquic 上报域名，并改写首页 tab、信息流（首页/购物车/我的页/待收货待使用）、我的页、搜索热词、启动图、购物车入口等接口。移植自 ZenmoFeiShi 的 Quantumult X 片段（MT.snippet / MT.js）。
+#!desc=屏蔽美团/美团外卖的 HTTPDNS、shark 埋点、mquic 上报域名，并改写首页 tab、信息流（首页/购物车/我的页/待收货待使用）、我的页（去掉开发票、钱包下方广告位）、搜索热词、启动图、购物车入口、订单页顶部免单横幅等接口。移植自 ZenmoFeiShi 的 Quantumult X 片段（MT.snippet / MT.js）。
 #!author=ZenmoFeiShi (Loon port)
 #!homepage=https://github.com/LeBron93/loon-rules
 #!date=2026-12-18
@@ -61,6 +61,7 @@ http-response ^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/
 http-response ^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/hotword\/city\/divide\/hotrecommend\/ script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_搜索热词,enable=true
 http-response ^https?:\/\/assistify\.meituan\.com\/assistant\/getAppClientHornConfig script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_AI技能,enable=true
 http-response ^https?:\/\/mop\.meituan\.com\/mop\/entry\/shoppingCartEntry script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_购物车入口,enable=true
+http-response ^https?:\/\/mop\.meituan\.com\/mop\/entry\/ordercenterUseEntry script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_订单页免单横幅,enable=true
 http-response ^https?:\/\/mop\.meituan\.com\/api\/entryModule\/startupPicture script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.js,requires-body=true,timeout=60,tag=美团_启动图,enable=true
 
 [Mitm]

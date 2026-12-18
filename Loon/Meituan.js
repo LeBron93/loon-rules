@@ -9,6 +9,9 @@ const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154", "dsh_feed_2506"
 // 兜底：scene 名里带 feed 的（dsh_feed_2506 之外的待收货/待使用、我的页等信息流分页场景）一并清空
 const mtqxFeedSceneRe = /(^|_)feed/i;
 const mtqxMineHide = ["mine_cross_recommend"];
+// 我的服务（newTools）里要去掉的小工具：开发票
+const mtqxMineToolHide = ["kaifapiao"];
+const mtqxMineToolHideTitle = ["开发票"];
 const mtqxSearchHide = ["EntranceHotwordsV2Hotwords", "EntranceHotwordsV2ContentCard"];
 
 function mtqxLog(s) {
@@ -48,12 +51,38 @@ function mtqxFeed(obj) {
   return true;
 }
 
+function mtqxMineToolDrop(t) {
+  if (!mtqxIsObj(t)) return false;
+  return mtqxMineToolHide.indexOf(t.identification) >= 0 || mtqxMineToolHideTitle.indexOf(t.title) >= 0;
+}
+
 function mtqxMine(obj) {
   if (!mtqxIsObj(obj) || !Array.isArray(obj.children)) return false;
+  let changed = false;
   const kept = obj.children.filter(c => !(mtqxIsObj(c) && mtqxMineHide.indexOf(c.name) >= 0));
-  if (kept.length === obj.children.length) return false;
-  obj.children = kept;
-  return true;
+  if (kept.length !== obj.children.length) {
+    obj.children = kept;
+    changed = true;
+  }
+  kept.forEach(c => {
+    if (!mtqxIsObj(c) || !mtqxIsObj(c.data)) return;
+    // 我的服务：去掉「开发票」这一栏，其余工具原样保留
+    if (c.name === "mine_serviceV3" && Array.isArray(c.data.newTools)) {
+      const tools = c.data.newTools.filter(t => !mtqxMineToolDrop(t));
+      if (tools.length !== c.data.newTools.length) {
+        const drop = c.data.newTools.length - tools.length;
+        c.data.newTools = tools;
+        changed = true;
+        mtqxLog("mine_serviceV3 去掉 " + drop + " 个工具项");
+      }
+    }
+    // 我的钱包：清空钱包下方的广告卡片位（月付/借钱/备用金/额度等）
+    if (c.name === "mine_walletV3" && mtqxIsObj(c.data.wallet) && Array.isArray(c.data.wallet.bizEntrances) && c.data.wallet.bizEntrances.length) {
+      c.data.wallet.bizEntrances = [];
+      changed = true;
+    }
+  });
+  return changed;
 }
 
 function mtqxDefaultWord(obj) {
@@ -150,6 +179,7 @@ function mtqxClearArea(root, key) {
     else if (/\/searchpage\/defaultword/.test(mtqxUrl)) { name = "defaultword"; changed = mtqxDefaultWord(obj); }
     else if (/\/searchpage\/hotword\/city\/divide\/hotrecommend\//.test(mtqxUrl)) { name = "hotrecommend"; changed = mtqxHotRecommend(obj); }
     else if (/\/assistant\/getAppClientHornConfig/.test(mtqxUrl)) { name = "hornConfig"; changed = mtqxAiSkill(obj); }
+    else if (/\/mop\/entry\/ordercenterUseEntry/.test(mtqxUrl)) { name = "ordercenter"; changed = mtqxClearArea(obj, "ordercenterArea"); }
     else if (/\/mop\/entry\/shoppingCartEntry/.test(mtqxUrl)) { name = "cartEntry"; changed = mtqxClearArea(obj, "topBannerArea"); }
     else if (/\/entryModule\/startupPicture/.test(mtqxUrl)) { name = "startupPicture"; changed = mtqxClearArea(obj, "startupPicArea"); }
   } catch (e) {

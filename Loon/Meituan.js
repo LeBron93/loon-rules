@@ -1,5 +1,7 @@
 // 美团 App 净化 · Loon 版
 // 移植自 Quantumult X：ZenmoFeiShi/Qx 的 MT.snippet + MT.js
+// 差异：在 QX 原逻辑上额外做了几处“界面精简”：待收货/待使用等信息流 scene、我的页的「我的服务」区块、
+// 订单页顶部免单横幅、饿了么/购物车横幅等；钱包原样保留。
 // 逻辑与 QX 原脚本一致，只额外加了 console.log（前缀 MTQX）便于在 Loon 日志里核对是否命中。
 
 const mtqxUrl = (typeof $request !== "undefined" && $request && $request.url) || "";
@@ -8,10 +10,7 @@ const mtqxKeepTabs = ["homepage", "mine"];
 const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154", "dsh_feed_2506"];
 // 兜底：scene 名里带 feed 的（dsh_feed_2506 之外的待收货/待使用、我的页等信息流分页场景）一并清空
 const mtqxFeedSceneRe = /(^|_)feed/i;
-const mtqxMineHide = ["mine_cross_recommend"];
-// 我的服务（newTools）里要去掉的小工具：开发票
-const mtqxMineToolHide = ["kaifapiao"];
-const mtqxMineToolHideTitle = ["开发票"];
+const mtqxMineHide = ["mine_cross_recommend", "mine_serviceV3"];
 const mtqxSearchHide = ["EntranceHotwordsV2Hotwords", "EntranceHotwordsV2ContentCard"];
 
 function mtqxLog(s) {
@@ -51,38 +50,14 @@ function mtqxFeed(obj) {
   return true;
 }
 
-function mtqxMineToolDrop(t) {
-  if (!mtqxIsObj(t)) return false;
-  return mtqxMineToolHide.indexOf(t.identification) >= 0 || mtqxMineToolHideTitle.indexOf(t.title) >= 0;
-}
-
 function mtqxMine(obj) {
   if (!mtqxIsObj(obj) || !Array.isArray(obj.children)) return false;
-  let changed = false;
   const kept = obj.children.filter(c => !(mtqxIsObj(c) && mtqxMineHide.indexOf(c.name) >= 0));
-  if (kept.length !== obj.children.length) {
-    obj.children = kept;
-    changed = true;
-  }
-  kept.forEach(c => {
-    if (!mtqxIsObj(c) || !mtqxIsObj(c.data)) return;
-    // 我的服务：去掉「开发票」这一栏，其余工具原样保留
-    if (c.name === "mine_serviceV3" && Array.isArray(c.data.newTools)) {
-      const tools = c.data.newTools.filter(t => !mtqxMineToolDrop(t));
-      if (tools.length !== c.data.newTools.length) {
-        const drop = c.data.newTools.length - tools.length;
-        c.data.newTools = tools;
-        changed = true;
-        mtqxLog("mine_serviceV3 去掉 " + drop + " 个工具项");
-      }
-    }
-    // 我的钱包：清空钱包下方的广告卡片位（月付/借钱/备用金/额度等）
-    if (c.name === "mine_walletV3" && mtqxIsObj(c.data.wallet) && Array.isArray(c.data.wallet.bizEntrances) && c.data.wallet.bizEntrances.length) {
-      c.data.wallet.bizEntrances = [];
-      changed = true;
-    }
-  });
-  return changed;
+  if (kept.length === obj.children.length) return false;
+  const drop = obj.children.length - kept.length;
+  obj.children = kept;
+  mtqxLog("我的页去掉 " + drop + " 个区块");
+  return true;
 }
 
 function mtqxDefaultWord(obj) {

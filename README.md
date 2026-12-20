@@ -130,3 +130,94 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 
 - 原作者：TG@ZenMoFiShi（[ZenmoFeiShi/Qx](https://github.com/ZenmoFeiShi/Qx)）
 - Loon 移植：本仓库
+
+---
+
+## Loon/LuckyCoffee.lpx
+
+幸运咖（`com.bjlc.luckycoffee`）App 净化插件，精简**首页**与**我的页**。
+脚本本体托管在本仓库：`Loon/LuckyCoffee.js`。
+
+### 一个前提：业务接口的响应体是加密的
+
+抓包（135 条，`LuckyClient/5.3.97`，`x-lk-akv: 5.3.97`）看到的事实：
+
+- `capi.lkcoffee.com` / `ecapi.lkcoffee.com` 的 `/resource/m/**` 响应体是 `base64url` 字符串，**不是 JSON**（2 KB～22 KB 不等）。
+- 解密后字节长度**全部是 16 的倍数**；把 50 条密文拆成 3518 个 16 字节块，块 0 在 47/50 条里重复，同一个块还会出现在不同偏移上，两两 XOR 后大片为 0。
+  → **AES-ECB**：同一明文永远得到同一密文，块可跨响应剪切复用，无链式、无随机 IV。
+- 密钥由服务端随 `x-lk-akv` 版本下发，App 二进制不在手上（附件里的 96 MB IPA 是另一个 App），**Loon 里既解不开也加密不回去**。
+
+所以插件不猜明文，而是「**整包替换**」：把抓包得到的同接口族的「空数据成功」密文原样回给 App。
+这串密文是服务端自己下发的，App 用自己的密钥解出来就是一条 `code` 正常、`data` 为空的响应，于是轮播、广告位、推荐位自然消失——不需要知道算法，也不需要知道密钥。
+
+佐证：`abtest/activeinfos`、`sys/visual/effect/modules`（两次）、`sys/base/getBackgroundConf` 四个语义完全不同的接口，返回的 320 字符密文**前 276 字符逐字节一致**，只有末尾约 44 字符不同（疑似时间戳/请求标识）。
+说明前 13 个 16 字节块就是通用的「成功 + 空数据」信封，与具体业务无关。脚本里的 `LK_EMPTY` 取的就是这一串。
+
+### 做了什么
+
+**改写（`[Script]`，3 条 `http-response`）**
+
+| 接口（`/resource/m/…`） | 开关 | 效果 |
+|---|---|---|
+| `sys/app/carousel` | `homeAds` | 首页轮播置空 |
+| `sys/app/adposNew` | `homeAds` | 首页广告位置空 |
+| `sys/visual/effect/modules` | `homeAds` | 首页视觉特效/装饰置空 |
+| `sys/base/getBackgroundConf` | `homeAds` | 首页背景图置空 |
+| `sys/location/pushshop` | `homeAds` | 推荐门店推送置空 |
+| `promotion/giftCard/topPage` | `homeAds` | 礼品卡页顶部推荐置空 |
+| `ecapi…/eorder/product/popAppTagProductList` | `popAds` | 弹窗商品推荐置空 |
+| `promotion/myself/membercouponredspot` | `mineAds` | 我的页优惠券红点置空 |
+| `aigc/showAIButton` | `homeExtra`（默认关）| 首页 AI 按钮置空 |
+| `growUp/growUpEnter` | `homeExtra`（默认关）| 成长任务入口置空 |
+| `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `aggressive`（默认关）| 通用模块/我的页模块整包清空 |
+| `mkt.lkcoffee.com/webdialog`（明文 HTML） | `popAds` | 弹窗页面直接换成空白 HTML（**不 REJECT**，避免 App 报网络错误） |
+
+**阻断（`[Rule]`，3 条 DOMAIN + 3 条 URL-REGEX）**：只有纯上报，不碰业务。
+
+- `sentry.lkcoffee.com` —— Sentry 崩溃日志
+- `ipv6.shuzilm.cn` —— 数盟设备指纹上报
+- `dualstack-logs.amap.com`、`dualstack-restios.amap.com/sdk/compliance/params` —— 高德 SDK 日志
+- `gw.alipayobjects.com/config/loggw/logConfig.do`、`iuni.telecome.cn/i/(idaa|idcc|mdna)/` —— 支付宝/运营商日志网关
+
+**故意不拦**：`dispatcher.is.autonavi.com`（定位）、`mobilegw.alipay.com/mgw.htm`（支付）、`iuni.telecome.cn/i/iudd/valid`（推送/号码注册）——拦了会影响正常功能。
+
+### 实现细节
+
+- 改写密文时同时删掉 `content-length` / `content-encoding` / `etag` / `luckin-etag` / `content-md5` / `x-lk-sign`，否则 App 会按旧长度/gzip 解错。
+- 只有「长得像密文」的响应体才替换（`^[A-Za-z0-9_-]+={0,2}$` 且 ≥ 64 字符）：明文 JSON、空体、502 错误页一律放行，不会误伤。
+- 幂等：响应体已经是 `LK_EMPTY` 时直接 `$done({})` 不再包裹。
+- `[Script]` 正则按接口名精确列举，不写 `capi.lkcoffee.com/resource/m/` 通配，避免对 `sys/base/homeshop`、`sys/config/value`、`sysDict`、`gatekeeper/batchmodulecontrol` 这些正常数据接口多跑一遍脚本。
+- 日志前缀 `LKCoffee`，Loon → 日志里能看到 `LKCoffee 首页轮播 -> 整包替换为空响应（原 364 字符）` 这种输出。
+
+### 开关（`[Argument]`）
+
+```ini
+[Argument]
+homeAds    = switch,true,type=boolean,tag=首页广告与装饰,desc=
+popAds     = switch,true,type=boolean,tag=弹窗广告,desc=
+mineAds    = switch,true,type=boolean,tag=我的页优惠券红点,desc=
+homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
+aggressive = switch,false,type=boolean,tag=通用模块整包替换（高风险）,desc=
+```
+
+（实际文件里每行都带完整的中文 `desc=` 说明；这里为了对齐省略）
+
+`homeExtra` 与 `aggressive` 默认关：这两类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
+
+### 已知局限（必读）
+
+1. **App 升级换密钥后旧密文可能失效**。`LK_EMPTY` 是与 `x-lk-akv` 版本绑定的抓包产物；升级后若广告回来、或首页整块空白，重新抓一条同族「空成功」响应把脚本里的 `LK_EMPTY` 换掉即可（320 字符）。
+2. 因为是整包替换，接口里**非广告字段也会一并清空**（只对上面列出的展示位接口这么做，不影响下单/支付/门店/优惠券本身）。
+3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com` 三个主机。
+4. 离线回归：`lk_selftest.js`（用抓包数据跑 258 条断言，0 失败）。
+
+### 使用
+
+```ini
+[Plugin]
+https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.lpx, enabled=true
+```
+
+脚本地址（插件里已写死，无需手动添加）：
+`https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js`
+

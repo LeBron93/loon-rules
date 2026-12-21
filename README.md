@@ -168,11 +168,11 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 | `sys/location/pushshop` | `homeAds` | 推荐门店推送置空 |
 | `promotion/giftCard/topPage` | `homeAds` | 礼品卡页顶部推荐置空 |
 | `ecapi…/eorder/product/popAppTagProductList` | `popAds` | 弹窗商品推荐置空 |
-| `promotion/myself/membercouponredspot` | `mineAds` | 我的页优惠券红点置空 |
 | `aigc/showAIButton` | `homeExtra`（默认关）| 首页 AI 按钮置空 |
 | `growUp/growUpEnter` | `homeExtra`（默认关）| 成长任务入口置空 |
 | `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `aggressive`（默认关）| 通用模块/我的页模块整包清空 |
 | ~~`resource/ams/v2/version/client`~~ | **不处理（已移除）** | 广告管理系统版本接口。响应密文属**另一套密钥族**（前缀 `DLYsYZrcS_…`），塞 `LK_EMPTY` 会让 App 解密失败直接闪退，详见下面「为什么会闪退」 |
+| ~~`promotion/myself/membercouponredspot`~~ | **不处理（已移除）** | 我的页优惠券红点接口。密文与 `LK_EMPTY` 只共前 21 字符（另一套信封），塞 `LK_EMPTY` 后切「我的」页闪退，详见下面「为什么会闪退」 |
 | `sys/base/homeshop`、`sys/base/prevhomeshop`、`sys/base/location`、`sys/config/value`、`sys/sysDict`、`gatekeeper/batchmodulecontrol`、`abtest/activeinfos` | `deep`（默认关）| 首页门店/全局配置/字典/模块开关/AB 分组整包清空 |
 | `mkt.lkcoffee.com/webdialog`（明文 HTML） | `popAds` | 弹窗页面直接换成空白 HTML（**不 REJECT**，避免 App 报网络错误） |
 | `m.lkcoffee.com` 旧网关 `growUp/main`、`member/exchange/page` | `legacy` | 明文改写：清空成长中心弹窗 `popTitle`、兑换页换成 `{"status":"SUCCESS"}` |
@@ -205,6 +205,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 - 改写密文时同时删掉 `content-length` / `content-encoding` / `etag` / `luckin-etag` / `content-md5` / `x-lk-sign`，否则 App 会按旧长度/gzip 解错。
 - 只有「长得像密文」的响应体才替换（先剔掉空白，再要求 `^[A-Za-z0-9+/_-]+={0,2}$` 且 ≥ 64 字符）：明文 JSON、空体、502 错误页一律放行，不会误伤。
 - 幂等：响应体已经是 `LK_EMPTY` 时直接 `$done({})` 不再包裹。
+- **密钥族硬门**：替换前先比对「去空白后的前 40 字符」是否与 `LK_EMPTY` 的前 40 字符逐字节相同（同族实测最短共 42 字符，异族最多 21 字符），不同族就原样放行并打日志。这道门不接管任何开关，无条件生效。
 - `[Script]` 正则按接口名精确列举，不写 `capi.lkcoffee.com/resource/m/` 通配，避免对正常数据接口多跑一遍脚本；`homeshop` / `config/value` / `sysDict` / `batchmodulecontrol` / `abtest/activeinfos` 这些正常数据接口只归 `deep` 开关管，默认关。
 - 日志前缀 `Luckin` + 接口短路径（如 `Luckin 首页轮播 -> 整包替换为空响应 /resource/m/sys/app/carousel（原 364 字符）`），Loon → 日志里可以直接看出哪条命中、哪条被开关放行。
 
@@ -214,25 +215,25 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 [Argument]
 homeAds    = switch,true,type=boolean,tag=首页广告与装饰,desc=
 popAds     = switch,true,type=boolean,tag=弹窗广告,desc=
-mineAds    = switch,true,type=boolean,tag=我的页优惠券红点,desc=
 legacy     = switch,true,type=boolean,tag=旧版网关兼容,desc=
 homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
 aggressive = switch,false,type=boolean,tag=首页/我的页模块清单（高风险，广告残留多半在这）,desc=
 deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局配置，高风险）,desc=
 ```
 
-（共 7 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
+（共 6 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
 
-`homeExtra` / `aggressive` / `deep` 默认关（详细原因见下面「已知局限」第 5 条）。
+`homeExtra` / `aggressive` / `deep` 默认关（详细原因见下面「已知局限」第 6 条）。
 
 ### 已知局限（必读）
 
 1. **App 升级换密钥后旧密文可能失效**。`LK_EMPTY` 是与 `x-lk-akv` 版本绑定的抓包产物；升级后若广告回来、或首页整块空白，重新抓一条同族「空成功」响应把脚本里的 `LK_EMPTY` 换掉即可（320 字符）。
 2. 因为是整包替换，接口里**非广告字段也会一并清空**（只对上面列出的展示位接口这么做，不影响下单/支付/门店/优惠券本身）。
 3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com` 四个主机（最后一个只为 `legacy` 旧网关留的，新版已不走）。
-4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例跑 298 条断言，0 失败）。
-5. `homeExtra` / `aggressive` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
-6. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
+4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例 + 异族样本跑 301 条断言，0 失败）。
+5. **已经踩过两次闪退坑**（`ams/v2/version/client` 导致打开即崩、`membercouponredspot` 导致切 tab 闪退），两个端点都已从规则里删除，并新增了无条件的「密钥族硬门」——详见下面「为什么会闪退」。
+6. `homeExtra` / `aggressive` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
+7. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
 
 ### 为什么装上后广告先没了、等一会儿又回来了？
 
@@ -255,10 +256,20 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 
 - `LK_EMPTY` 来自 `abtest/activeinfos` 那一族，密文固定以 `sjGdP6Ka-rarKkNiKWMi4WFdoWKe81zVGGMmJ8s1` 开头。同一族（几十个接口）互相换着用都没事，App 能正常解出「空数据成功」。
 - 但 `resource/ams/v2/version/client`（广告 SDK 的版本/开关下发）的响应是 `DLYsYZrcS_Kr93Ej3VaeZGNGFanm36xKmuEdbh_vf1nggmXaV0EXamR7v446…` 开头，**前缀完全不同、长度 640 字符** —— 是另一套密钥加密的。塞进 `LK_EMPTY`，App 用自己那把钥匙解出一堆垃圾，JSON 解析直接就崩了；而该接口在启动时就会被请求，表现就是「一打开就闪退」。
-- 因此这一条**已从插件和脚本里彻底删除**，也不会再作为开关提供。脚本现在还会对每条替换前的原 body 做家族比对，若不同族会在日志里打上「密文族不同!」提示。
-- 同类情况还有一条 `promotion/myself/membercouponredspot`（364 字符，前缀也不同）：它是「我的」页优惠券红点，老版本就已经在清，实测只会让红点消失、不会崩，所以 `mineAds` 保留不动；如果哪天它引发异常，把它关掉即可。
+- 因此这一条**已从插件和脚本里彻底删除**，也不会再作为开关提供。
 
-> 如果你装的还是带 `amsAd` 的旧版：在 Loon → 插件 → 瑞幸咖啡 App 净化 → 参数里把「广告系统版本接口」关掉（或者整个插件先停用），再打开 App 就恢复了。新版已经不再包含这个开关。
+**第 2 次：一点其它 tab 就闪退 —— `promotion/myself/membercouponredspot`**
+
+- 把 135 条抓包密文逐字符和 `LK_EMPTY` 对比，共同前缀长度分布：42~320 字符（同族，43 条）/ 21 字符（3 条）/ 0 字符（异族，62 条）。→ **同族最短共同前缀 42 字符**；异族要么 0 字符（ams 那类），要么只有 21 字符。
+- `membercouponredspot`（我的页优惠券红点，364 字符）正好是「只共 21 字符」那一类：首 16 字节块与 `LK_EMPTY` 相同，但信封结构不同，从第 22 字符起就分岔。塞 `LK_EMPTY` 后 App 解出的字段对不上（缺字段），而它只在我的页 / 切 tab 时才被请求 → 表现就是「启动正常、一点其它 tab 就闪退」。
+- 所以这条规则和 `mineAds` 开关**一并删除**。（之前「实测只掉红点不崩」的结论是错的，已撤回。）
+
+**现在的保护：密钥族硬门（无条件生效）**
+
+- 脚本在替换前先把原 body 去空白，看**前 40 个字符是否与 `LK_EMPTY` 的前 40 字符逐字节相同**（同族实测最短 42、异族最多 21，40 留了余量）；不同就 `$done({})` 原样放行，日志里会写 `Luckin … 密文族不同，已放行 /resource/m/…（原 N 字符，前缀 xxx）`。
+- 这道门不看任何开关，也就是说以后即使又误加了不认识的接口，只要不是同族也只会被放行，不会再崩。
+
+> 如果你装的还是旧版（带 `amsAd` / `mineAds`）：在 Loon → 插件 → 瑞幸咖啡 App 净化 → 参数里把这两个开关关掉，或直接更新新版（新版已不再有这两个开关）。若还崩，把 Loon → 日志里搜 `Luckin` 的几行发我，特别是带 `密文族不同，已放行` 的。
 
 ### 使用
 

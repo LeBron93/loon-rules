@@ -13,7 +13,7 @@
 // 【红线】不要往「不同密钥族」的接口里塞 LK_EMPTY：
 // 同一把密钥下，同一套「响应信封」的不同接口，密文前 40 字符逐字节一致
 // （实测 carousel / adposNew / effect/modules / getBackgroundConf / pushshop / giftCard /
-//   popAppTagProductList / common/modules / homeshop ... 全都是这样）。
+//   popAppTagProductList / common/modules / mySectionShow ... 全都是这样）。
 // 前缀不一致就说明：要么换了密钥，要么这个接口的信封结构根本不是这一套，
 // 塞进去 App 解不开或者解出畸形数据 → 直接闪退。
 // 所以脚本里加了一道「密钥族硬门」：前缀（前 40 字符）与 LK_EMPTY 不一致的一律原样放行，绝不替换。
@@ -25,6 +25,13 @@
 //       这两个与 LK_EMPTY 同族（前缀 42/43 字符），不是密钥族问题；2026-12-21 为了
 //       去掉底栏的「电商」「会员卡」两个 tab 把它们整包置空，结果 App 读不到系统字典 /
 //       模块开关，打开即闪退 → 已彻底删除，不要再给这两个接口塞 LK_EMPTY。
+//
+// 2026-12-21 晚：把 sys/common/modules（首页模块清单，单次 25KB）、sys/base/mySectionShow
+// （我的页模块清单，14KB）、sys/homePage/contactor/modules 从「高风险的 aggressive 开关」
+// 并进默认就开的 homeAds。原因：同一台机器上装了两份同名插件（旧那份来源 URL 未知、
+// 参数改不了、stored 里 aggressive=false），Loon 每个请求只会跑第一个命中的脚本，
+// 旧那份一放行效果就全没了 —— 首页/我的页的广告残留就在这三个接口里，不能靠一个
+// 需要用户手动打开的开关来兜。
 //
 // 另兼容旧版网关 m.lkcoffee.com 上两条早年规则（来自 AD.plugin「瑞幸咖啡」段）：
 //   capi/resource/m/growUp/main          明文里把 popTitle 清空
@@ -50,11 +57,10 @@ const LK_EMPTY_HTML =
 
 // 开关名 -> { on: 默认值, desc }
 const LK_GROUPS = {
-  homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐" },
+  homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐 + 首页与我的页模块清单" },
   popAds: { on: true, desc: "弹窗广告与弹窗商品推荐" },
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
-  aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" },
   deep: { on: false, desc: "首页门店/全局配置（可能影响点单）" }
 };
 
@@ -68,6 +74,9 @@ const LK_RULES = [
   { key: "homeAds", name: "首页背景图", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/getBackgroundConf/i },
   { key: "homeAds", name: "推荐门店推送", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/location\/pushshop/i },
   { key: "homeAds", name: "礼品卡顶部推荐", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/giftCard\/topPage/i },
+  { key: "homeAds", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i },
+  { key: "homeAds", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i },
+  { key: "homeAds", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i },
   { key: "popAds", name: "弹窗商品推荐", re: /ecapi\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList/i },
   // 已移除：promotion/myself/membercouponredspot（我的页优惠券红点）。
   // 它的密文与 LK_EMPTY 只共前 21 字符，是另一套信封，替换后 App 解出畸形数据 → 切 tab 闪退。
@@ -75,9 +84,6 @@ const LK_RULES = [
   { key: "legacy", name: "旧网关兑换页", re: /m\.lkcoffee\.com\/ecapi\/resource\/m\/member\/exchange\/page/i, plain: "statusSuccess" },
   { key: "homeExtra", name: "AI 按钮", re: /capi\.lkcoffee\.com\/resource\/m\/aigc\/showAIButton/i },
   { key: "homeExtra", name: "成长任务入口", re: /capi\.lkcoffee\.com\/resource\/m\/growUp\/growUpEnter/i },
-  { key: "aggressive", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i },
-  { key: "aggressive", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i },
-  { key: "aggressive", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i },
   { key: "deep", name: "首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/homeshop/i },
   { key: "deep", name: "上次首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/prevhomeshop/i },
   { key: "deep", name: "定位信息", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/location/i },
@@ -180,6 +186,30 @@ function lkCleanHeaders(h) {
   return out;
 }
 
+// ── 运行时轨迹（诊断用）────────────────────────────────────────────────────
+// Loon 的日志文件动辄 30MB 且 MCP 不支持关键词检索，所以脚本自己留一份紧凑记录：
+// 每次都往 $persistentStore 的环形缓冲写一条 [时间, 路径, body 长度, 前缀16, 动作]。
+// 之后用 Loon 的「运行脚本」读 lk_trace_v1 就能看清：哪些接口真的被清空（empty:名），
+// 哪些接口压根没被规则覆盖（norule）、哪些接口因密文族不同被放行（famdiff）。
+// 写入失败一律静默，绝不影响请求。
+const LK_TRACE_KEY = "lk_trace_v1";
+const LK_TRACE_MAX = 60;
+
+function lkTrace(rec) {
+  try {
+    if (typeof $persistentStore === "undefined" || !$persistentStore) return;
+    let arr = [];
+    const raw = $persistentStore.read(LK_TRACE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) arr = p;
+    }
+    arr.push(rec);
+    if (arr.length > LK_TRACE_MAX) arr = arr.slice(arr.length - LK_TRACE_MAX);
+    $persistentStore.write(JSON.stringify(arr), LK_TRACE_KEY);
+  } catch (e) {}
+}
+
 (function () {
   const url =
     (typeof $request !== "undefined" && $request && $request.url) ||
@@ -191,14 +221,20 @@ function lkCleanHeaders(h) {
       : "";
   const headers =
     typeof $response !== "undefined" && $response && $response.headers ? $response.headers : null;
+  const packed = body.replace(/\s+/g, "");
+  const trace = [Date.now(), lkShort(url), packed.length, packed.slice(0, 16), ""];
 
   // 1) 明文弹窗页：直接换成空白 HTML
   if (/mkt\.lkcoffee\.com\/webdialog/i.test(url)) {
     if (!lkArg("popAds")) {
+      trace[4] = "dialogOff";
+      lkTrace(trace);
       lkLog("弹窗广告 开关关闭，放行");
       $done({});
       return;
     }
+    trace[4] = "dialog";
+    lkTrace(trace);
     lkLog("弹窗广告 -> 空白页 " + url.slice(0, 80));
     $done({ body: LK_EMPTY_HTML, headers: lkCleanHeaders(headers) });
     return;
@@ -213,11 +249,15 @@ function lkCleanHeaders(h) {
     }
   }
   if (!rule) {
+    trace[4] = "norule";
+    lkTrace(trace);
     lkLog("未匹配规则，放行 " + lkShort(url));
     $done({});
     return;
   }
   if (!lkArg(rule.key)) {
+    trace[4] = "off:" + rule.key;
+    lkTrace(trace);
     lkLog(rule.name + " 开关 " + rule.key + " 关闭，放行 " + lkShort(url));
     $done({});
     return;
@@ -229,6 +269,8 @@ function lkCleanHeaders(h) {
   if (!encrypted) {
     const fixed = rule.plain ? lkPlainFix(body, rule.plain) : null;
     if (fixed !== null && fixed !== body) {
+      trace[4] = "plain:" + rule.name;
+      lkTrace(trace);
       lkLog(rule.name + " -> 明文改写 " + lkShort(url) + "（原 " + body.trim().length + " 字符）");
       try {
         $done({ body: fixed, headers: lkCleanHeaders(headers) });
@@ -238,6 +280,8 @@ function lkCleanHeaders(h) {
       }
       return;
     }
+    trace[4] = "notenc:" + rule.name;
+    lkTrace(trace);
     lkLog(rule.name + " 响应体不像密文 " + lkShort(url) + "（len=" + (body ? body.length : 0) + "），放行");
     $done({});
     return;
@@ -246,13 +290,16 @@ function lkCleanHeaders(h) {
   // 密文响应：整包替换成空数据成功密文
   // 密钥族硬门：只有与 LK_EMPTY 同一密钥族的密文才允许替换（前缀逐字节一致）。
   // 前缀不同 = 另一套密钥或另一套信封 → App 解不开/解出畸形数据会闪退，一律原样放行。
-  const packed = body.replace(/\s+/g, "");
   if (packed === LK_EMPTY) {
+    trace[4] = "same:" + rule.name;
+    lkTrace(trace);
     lkLog(rule.name + " 已是空响应，无需改写 " + lkShort(url));
     $done({});
     return;
   }
   if (packed.slice(0, 40) !== LK_FAMILY) {
+    trace[4] = "famdiff:" + rule.name;
+    lkTrace(trace);
     lkLog(
       rule.name +
         " 密文族不同，已放行 " +
@@ -266,6 +313,8 @@ function lkCleanHeaders(h) {
     $done({});
     return;
   }
+  trace[4] = "empty:" + rule.name;
+  lkTrace(trace);
   lkLog(
     rule.name +
       " -> 整包替换为空响应 " +

@@ -133,10 +133,12 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 
 ---
 
-## Loon/LuckyCoffee.lpx
+## Loon/LuckinCoffee.lpx
 
-幸运咖（`com.bjlc.luckycoffee`）App 净化插件，精简**首页**与**我的页**。
-脚本本体托管在本仓库：`Loon/LuckyCoffee.js`。
+**瑞幸咖啡**（`com.bjlc.luckycoffee`；抓包请求头里的 `appkey: LUCKIN_IOS`、`AppId: LUCKIN_IOS`、响应头 `Luckin-ETag`、图片全在 `*.luckincoffeecdn.com`）App 净化插件，精简**首页**与**我的页**。
+脚本本体托管在本仓库：`Loon/LuckinCoffee.js`。
+
+> 早期版本把 `com.bjlc.luckycoffee` 误认成「幸运咖」，因此仓库里还留了一份旧文件名镜像 `Loon/LuckyCoffee.lpx` / `Loon/LuckyCoffee.js`（内容与新文件一致，指向同一个脚本）。旧订阅地址不会 404，但请尽量换到新地址。
 
 ### 一个前提：业务接口的响应体是加密的
 
@@ -155,7 +157,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 
 ### 做了什么
 
-**改写（`[Script]`，3 条 `http-response`）**
+**改写（`[Script]`，4 条 `http-response`）**
 
 | 接口（`/resource/m/…`） | 开关 | 效果 |
 |---|---|---|
@@ -171,6 +173,21 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 | `growUp/growUpEnter` | `homeExtra`（默认关）| 成长任务入口置空 |
 | `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `aggressive`（默认关）| 通用模块/我的页模块整包清空 |
 | `mkt.lkcoffee.com/webdialog`（明文 HTML） | `popAds` | 弹窗页面直接换成空白 HTML（**不 REJECT**，避免 App 报网络错误） |
+| `m.lkcoffee.com` 旧网关 `growUp/main`、`member/exchange/page` | `legacy` | 明文改写：清空成长中心弹窗 `popTitle`、兑换页换成 `{"status":"SUCCESS"}` |
+
+**参考奶思 `AD.plugin`（`LeBron93/lewis` 的 `Plugins/AD.plugin`）做了什么**
+
+那个文件第 2312–2318 行有一段 `# > 瑞幸咖啡`，用的正是 `lkcoffee.com` 主机。逐条评估后：
+
+| 奶思那条 | 处理 | 原因 |
+|---|---|---|
+| `m.lkcoffee.com/capi/resource/m/growUp/main`（清 `popTitle`） | **已吸收** | 本插件新增 `legacy` 开关，脚本同时支持「明文按规则改写」 |
+| `m.lkcoffee.com/ecapi/resource/m/member/exchange/page`（换 `{"status":"SUCCESS"}`） | **已吸收** | 同上 |
+| `capi…/sys/app/adposNew` 的 `replace(/\{.+\}/…)` | 不采用 | 响应体是 base64url 密文，没有 `{}`，该正则空转 |
+| `ecapi…/popAppTagProductList` 的 `mock("json",…)` | 不采用 | 会把密文换成明文，App 解密失败；与本插件的 `LK_EMPTY` 整包替换正面冲突 |
+| `img0*.luckincoffeecdn.com` 的图片 `reject(200)` | 不采用 | 现行抓包 CDN 路径（`luckymediaadmin/2026/12/05/…jpg_.webp`、`group2/M00/7F/CC/….png`）与该正则不匹配；即使匹配上，reject 图片也会直接破坏界面 |
+
+顺带说明：现行抓包里**没有出现过 `m.lkcoffee.com`**（135 条请求全部走 `capi` / `ecapi` / `mkt` / `img0*` / `sentry`），旧网关两条属新版已不走的遗留路径，所以 `legacy` 即使关掉也不影响精简效果。
 
 **阻断（`[Rule]`，3 条 DOMAIN + 3 条 URL-REGEX）**：只有纯上报，不碰业务。
 
@@ -187,7 +204,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 - 只有「长得像密文」的响应体才替换（`^[A-Za-z0-9_-]+={0,2}$` 且 ≥ 64 字符）：明文 JSON、空体、502 错误页一律放行，不会误伤。
 - 幂等：响应体已经是 `LK_EMPTY` 时直接 `$done({})` 不再包裹。
 - `[Script]` 正则按接口名精确列举，不写 `capi.lkcoffee.com/resource/m/` 通配，避免对 `sys/base/homeshop`、`sys/config/value`、`sysDict`、`gatekeeper/batchmodulecontrol` 这些正常数据接口多跑一遍脚本。
-- 日志前缀 `LKCoffee`，Loon → 日志里能看到 `LKCoffee 首页轮播 -> 整包替换为空响应（原 364 字符）` 这种输出。
+- 日志前缀 `Luckin`，Loon → 日志里能看到 `Luckin 首页轮播 -> 整包替换为空响应（原 364 字符）` 这种输出。
 
 ### 开关（`[Argument]`）
 
@@ -196,28 +213,31 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 homeAds    = switch,true,type=boolean,tag=首页广告与装饰,desc=
 popAds     = switch,true,type=boolean,tag=弹窗广告,desc=
 mineAds    = switch,true,type=boolean,tag=我的页优惠券红点,desc=
+legacy     = switch,true,type=boolean,tag=旧版网关兼容,desc=
 homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
 aggressive = switch,false,type=boolean,tag=通用模块整包替换（高风险）,desc=
 ```
 
 （实际文件里每行都带完整的中文 `desc=` 说明；这里为了对齐省略）
 
-`homeExtra` 与 `aggressive` 默认关：这两类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
+`homeExtra` 与 `aggressive` 默认关（详细原因见下面「已知局限」第 5 条）。
 
 ### 已知局限（必读）
 
 1. **App 升级换密钥后旧密文可能失效**。`LK_EMPTY` 是与 `x-lk-akv` 版本绑定的抓包产物；升级后若广告回来、或首页整块空白，重新抓一条同族「空成功」响应把脚本里的 `LK_EMPTY` 换掉即可（320 字符）。
 2. 因为是整包替换，接口里**非广告字段也会一并清空**（只对上面列出的展示位接口这么做，不影响下单/支付/门店/优惠券本身）。
-3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com` 三个主机。
-4. 离线回归：`lk_selftest.js`（用抓包数据跑 258 条断言，0 失败）。
+3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com` 四个主机（最后一个只为 `legacy` 旧网关留的，新版已不走）。
+4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例跑 270 条断言，0 失败）。
+5. `homeExtra` / `aggressive` 默认关：这两类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
+6. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
 
 ### 使用
 
 ```ini
 [Plugin]
-https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.lpx, enabled=true
+https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.lpx, enabled=true
 ```
 
 脚本地址（插件里已写死，无需手动添加）：
-`https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js`
+`https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.js`
 

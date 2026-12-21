@@ -10,6 +10,11 @@
 //
 // 明文页 mkt.lkcoffee.com/webdialog（开屏/首页弹窗广告）没有加密，直接改写成空白页。
 //
+// 【红线】不要往「不同密钥族」的接口里塞 LK_EMPTY：
+// resource/ams/v2/version/client 的响应密文是另一套前缀（DL YsYZrcS_… 开头，640 字符），
+// 与 LK_EMPTY（sjGdP6Ka-… 开头）不同族，塞进去 App 解不开 → 启动阶段直接闪退。
+// 所以这个端点已被移除，也请不要再加回来（除非能抓到它自己族的空响应密文）。
+//
 // 另兼容旧版网关 m.lkcoffee.com 上两条早年规则（来自 AD.plugin「瑞幸咖啡」段）：
 //   capi/resource/m/growUp/main          明文里把 popTitle 清空
 //   ecapi/resource/m/member/exchange/page 明文里换成 {"status":"SUCCESS"}
@@ -35,7 +40,6 @@ const LK_GROUPS = {
   mineAds: { on: true, desc: "我的页优惠券红点" },
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
-  amsAd: { on: true, desc: "广告系统版本接口 resource/ams/v2/version/client" },
   aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" },
   deep: { on: false, desc: "首页门店/全局配置/字典/模块开关（可能影响点单）" }
 };
@@ -59,7 +63,6 @@ const LK_RULES = [
   { key: "aggressive", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i },
   { key: "aggressive", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i },
   { key: "aggressive", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i },
-  { key: "amsAd", name: "广告系统版本", re: /capi\.lkcoffee\.com\/resource\/ams\/v2\/version\/client/i },
   { key: "deep", name: "首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/homeshop/i },
   { key: "deep", name: "上次首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/prevhomeshop/i },
   { key: "deep", name: "定位信息", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/location/i },
@@ -224,13 +227,26 @@ function lkCleanHeaders(h) {
     return;
   }
 
-  // 2b) 密文响应：整包替换成空数据成功密文
+  // 密文响应：整包替换成空数据成功密文
+  // 家族自检：LK_EMPTY 来自 abtest/activeinfos 那一族（前缀 sjGdP6Ka-…）。
+  // 若原 body 不是同族（前 24 字符不同），日志会带上族提示；目前只有
+  // promotion/myself/membercouponredspot（364 字符）属这种情况，官方实测可用，故仍替换。
+  const sameFamily = body.replace(/\s+/g, "").slice(0, 24) === LK_EMPTY.slice(0, 24);
   if (body.replace(/\s+/g, "") === LK_EMPTY) {
     lkLog(rule.name + " 已是空响应，无需改写 " + lkShort(url));
     $done({});
     return;
   }
-  lkLog(rule.name + " -> 整包替换为空响应 " + lkShort(url) + "（原 " + body.trim().length + " 字符）");
+  lkLog(
+    rule.name +
+      " -> 整包替换为空响应 " +
+      lkShort(url) +
+      "（原 " +
+      body.trim().length +
+      " 字符" +
+      (sameFamily ? "" : "，密文族不同!") +
+      "）"
+  );
   try {
     $done({ body: LK_EMPTY, headers: lkCleanHeaders(headers) });
   } catch (e) {

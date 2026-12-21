@@ -173,7 +173,8 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 | `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `aggressive`（默认关）| 通用模块/我的页模块整包清空 |
 | ~~`resource/ams/v2/version/client`~~ | **不处理（已移除）** | 广告管理系统版本接口。响应密文属**另一套密钥族**（前缀 `DLYsYZrcS_…`），塞 `LK_EMPTY` 会让 App 解密失败直接闪退，详见下面「为什么会闪退」 |
 | ~~`promotion/myself/membercouponredspot`~~ | **不处理（已移除）** | 我的页优惠券红点接口。密文与 `LK_EMPTY` 只共前 21 字符（另一套信封），塞 `LK_EMPTY` 后切「我的」页闪退，详见下面「为什么会闪退」 |
-| `sys/base/homeshop`、`sys/base/prevhomeshop`、`sys/base/location`、`sys/config/value`、`sys/sysDict`、`gatekeeper/batchmodulecontrol`、`abtest/activeinfos` | `deep`（默认关）| 首页门店/全局配置/字典/模块开关/AB 分组整包清空 |
+| `sys/base/homeshop`、`sys/base/prevhomeshop`、`sys/base/location`、`sys/config/value`、`abtest/activeinfos` | `deep`（默认关）| 首页门店/定位/全局配置/AB 分组整包清空 |
+| `gatekeeper/batchmodulecontrol`（模块开关）、`sys/sysDict`（系统字典） | `tabBar`（默认关，试验）| 尝试去掉底栏的「电商」「会员卡」两个 tab。两个接口的密文与 `LK_EMPTY` 同族（共前缀 42 / 43 字符），不会因密钥族不同而闪退，但内容清空后功能入口开关变少，可能影响点单。详见下面「底栏的电商和会员卡能去掉吗」 |
 | `mkt.lkcoffee.com/webdialog`（明文 HTML） | `popAds` | 弹窗页面直接换成空白 HTML（**不 REJECT**，避免 App 报网络错误） |
 | `m.lkcoffee.com` 旧网关 `growUp/main`、`member/exchange/page` | `legacy` | 明文改写：清空成长中心弹窗 `popTitle`、兑换页换成 `{"status":"SUCCESS"}` |
 
@@ -206,7 +207,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 - 只有「长得像密文」的响应体才替换（先剔掉空白，再要求 `^[A-Za-z0-9+/_-]+={0,2}$` 且 ≥ 64 字符）：明文 JSON、空体、502 错误页一律放行，不会误伤。
 - 幂等：响应体已经是 `LK_EMPTY` 时直接 `$done({})` 不再包裹。
 - **密钥族硬门**：替换前先比对「去空白后的前 40 字符」是否与 `LK_EMPTY` 的前 40 字符逐字节相同（同族实测最短共 42 字符，异族最多 21 字符），不同族就原样放行并打日志。这道门不接管任何开关，无条件生效。
-- `[Script]` 正则按接口名精确列举，不写 `capi.lkcoffee.com/resource/m/` 通配，避免对正常数据接口多跑一遍脚本；`homeshop` / `config/value` / `sysDict` / `batchmodulecontrol` / `abtest/activeinfos` 这些正常数据接口只归 `deep` 开关管，默认关。
+- `[Script]` 正则按接口名精确列举，不写 `capi.lkcoffee.com/resource/m/` 通配，避免对正常数据接口多跑一遍脚本；`homeshop` / `config/value` / `abtest/activeinfos` 归 `deep` 管，`sysDict` / `batchmodulecontrol` 归 `tabBar` 管，默认都关。
 - 日志前缀 `Luckin` + 接口短路径（如 `Luckin 首页轮播 -> 整包替换为空响应 /resource/m/sys/app/carousel（原 364 字符）`），Loon → 日志里可以直接看出哪条命中、哪条被开关放行。
 
 ### 开关（`[Argument]`）
@@ -219,11 +220,12 @@ legacy     = switch,true,type=boolean,tag=旧版网关兼容,desc=
 homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
 aggressive = switch,false,type=boolean,tag=首页/我的页模块清单（高风险，广告残留多半在这）,desc=
 deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局配置，高风险）,desc=
+tabBar     = switch,false,type=boolean,tag=底栏精简试验（电商与会员卡）,desc=
 ```
 
-（共 6 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
+（共 7 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
 
-`homeExtra` / `aggressive` / `deep` 默认关（详细原因见下面「已知局限」第 6 条）。
+`homeExtra` / `aggressive` / `deep` / `tabBar` 默认关（详细原因见下面「已知局限」第 6 条）。
 
 ### 已知局限（必读）
 
@@ -232,8 +234,9 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com` 四个主机（最后一个只为 `legacy` 旧网关留的，新版已不走）。
 4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例 + 异族样本跑 301 条断言，0 失败）。
 5. **已经踩过两次闪退坑**（`ams/v2/version/client` 导致打开即崩、`membercouponredspot` 导致切 tab 闪退），两个端点都已从规则里删除，并新增了无条件的「密钥族硬门」——详见下面「为什么会闪退」。
-6. `homeExtra` / `aggressive` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
-7. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
+6. `homeExtra` / `aggressive` / `deep` / `tabBar` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
+7. **底栏 tab 是 App 自己的 UI**：抓包里的 135 条请求没有任何「底栏配置」接口，如果开了 `tabBar` 电商/会员卡还在，那就是 App 原生写死的，Loon 只能在网络层动手、改不了界面（最多让进去的页面空白）。
+8. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
 
 ### 为什么装上后广告先没了、等一会儿又回来了？
 
@@ -244,11 +247,24 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 3. App 拿到这些模块清单后才把「活动/推荐/营销卡片」渲染出来 —— 这些内容之前被当成普通功能模块没动，所以看起来就是「等一会儿广告又回来了」。
 4. 抓包里 135 条请求**没有任何第三方广告 SDK 域名**，广告素材全部来自 `img0x.luckincoffeecdn.com` 的 CDN 图片，图片只是在渲染模块清单时被拉取，把上游模块清掉才是正确做法。
 
-所以本版新增了 `deep` 开关（**默认关**）：清首页门店（`homeshop` / `prevhomeshop`）、定位（`sys/base/location`）、全局配置（`sys/config/value`）、字典（`sysDict`）、模块开关（`batchmodulecontrol`）、AB 分组（`abtest/activeinfos`）。这些接口也参与广告/模块下发，但同时挂着点单功能，默认不敢开。
+所以本版新增了 `deep` 开关（**默认关**）：清首页门店（`homeshop` / `prevhomeshop`）、定位（`sys/base/location`）、全局配置（`sys/config/value`）、AB 分组（`abtest/activeinfos`），另外把字典（`sysDict`）与模块开关（`batchmodulecontrol`）拆成了 `tabBar` 开关。这些接口也参与广告/模块下发，但同时挂着点单功能，默认不敢开。
 
-如果还有残留，建议按风险从小到大手动试：`aggressive`（通用模块/我的页模块）→ `deep`（门店/配置）。开了页面变空就关回去；改完在 Loon 里刷新/重装插件生效。
+如果还有残留，建议按风险从小到大手动试：`aggressive`（通用模块/我的页模块）→ `deep`（门店/配置）→ `tabBar`（字典/模块开关）。开了页面变空就关回去；改完在 Loon 里刷新/重装插件生效。
 
 也可以自查：复现后看 Loon → 日志，搜 `Luckin`。能看到两类行：`Luckin xxx -> 整包替换为空响应 /resource/m/…`（已拦）和 `Luckin xxx 开关 xxx 关闭，放行 /resource/m/…`（被开关放行，就是它）。把放行的接口名发我，就能把它归到一个新开关里。
+
+### 底栏的电商和会员卡能去掉吗？
+
+先说结论：**不敢保证，只能试，而且很可能做不到。**
+
+1. 把 135 条抓包请求按路径过了一遍，**没有任何名字带 tab / bottom / mall / vip / navigation 的接口**（瑞幸域名下只有 48 条请求，全部是 `sys/…`、`promotion/…`、`eorder/…`、`aigc/…`、`growUp/…` 这些），也就是说「底栏显示哪几个 tab」没有一个专门的配置接口被抓到。
+2. 瑞幸的业务响应体**全是密文**，解密不了，所以也无法确认某个接口里到底有没有 `tabList` 这样的字段。
+3. 按命名最可能是「功能入口开关」的只有两个：`gatekeeper/batchmodulecontrol`（模块开关）和 `sys/sysDict`（系统字典）。两者密文前缀与 `LK_EMPTY` 一致（42 / 43 字符，同族），所以置空**不会**因为密钥族不同而闪退；但内容一清空，App 读到的功能开关就可能变少（影响点单入口），所以做成了单独的 `tabBar` 开关（**默认关**）。
+4. 试法：Loon → 插件 → 瑞幸咖啡 App 净化 → 参数里打开「底栏精简试验」，重进 App。
+   - 电商/会员卡两个 tab 消失、点单正常 → 成了，就留着这个开关；
+   - 没变化 → 基本可以确认底栏是 App 原生写死的，Loon 只能改网络层，**改不了界面**，这个方向上只能做到「进去以后页面空白」（目前也没做，因为看不出哪个接口对应该页）；
+   - 点单/菜单异常 → 把 `tabBar` 关回去，或在日志里把那几行 `Luckin …` 发我，再把对应的接口拆到更细的开关。
+5. 如果确实想试到底，可以再抓一份包：从**冷启动到首页加载完**（不点任何东西）的完整 HAR，或至少 `capi.lkcoffee.com` 的全部 URL 列表，我再看有没有漏掉的入口接口。
 
 ### 为什么会闪退？（重要）
 

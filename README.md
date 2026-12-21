@@ -299,3 +299,59 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.lpx
 脚本地址（插件里已写死，无需手动添加）：
 `https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.js`
 
+
+---
+
+## Loon/Zhihu.lpx
+
+知乎 App 去广告。目标很具体：**自己搜话题 → 点开回答/文章 → 内容下方推荐流里的广告**。
+
+### 广告在哪
+
+抓包 704 条 HTTP 记录、逐条排查后，结论出奇地干净：
+
+| 位置 | 有没有广告 |
+|---|---|
+| 内容页 HTML `/appview/p/<id>` | **没有**。`ad_info` / `adjson` / `advert` / `is_ad` / `ad_zone` 计数全为 0，只有一处 `sugar.zhihu.com/plutus_adreaper/content_monitor_log` 曝光埋点 URL |
+| 搜索接口 `/api/v4/search_v3` | 没有 |
+| 推荐接口 `data` 数组 | **干净**。10 条推荐阅读里出现的 `is_ad` / `advert` 只是 author 上的 `is_advertiser: false` |
+| **推荐接口 `ad_info.adjson`** | **广告全在这**。`www.zhihu.com/api/v4/articles/<id>/recommendation` 响应顶层是 `['paging','data','recommend_info','ad_info']`，`ad_info` 只有一个键 `adjson`（字符串化 JSON），解开是 `{"ads":[…]}` |
+
+实测 `ads` 里有 3 个元素：1 条真广告 + 2 条 `id:0 / creatives:null` 的占位。真广告是 `ad_zone_id 1620`、`template: big_image_plutus / video_plutus`（品牌「懂车帝」「灵画师」），埋点全部指向 `sugar.zhihu.com/plutus_adreaper`。
+所以广告是 **App 原生消费 recommendation JSON 的 `ad_info` 渲染出来的**，改 HTML 没有意义。
+
+### 插件做了什么
+
+1. `ad_info.adjson` → 把里面 `ads` 清空成 `[]` 再回串，**保留 `ad_info` 外壳**（不删键，避免 App 空指针）；`data` 数组逐字节不动。
+2. `api.zhihu.com/next` 每条 item 的 `ad_info` 按 App 原生空占位形态清理，并剔除带 `ad_zone_id` / `za_ad_info` 的条目。
+3. `commercial_api`（开屏 `launch_v2` / 顶部 banner / 浮层 / 二楼 / 下拉刷新 / `sdk/prefetch`）与 `ad-style-service` 直接返回抓包里实测的「无广告空响应形态」，作为兜底：
+   - `launch_v2`、`real_time_launch_v2` → `{"launch":"{\"ads\":[]}","search_eggs":"{\"ads\":[]}"}`
+   - `banners_v3/app_topstory_banner` → `{"banner":"{\"ads\":[]}"}`
+   - `sdk/prefetch` → `{"timer":600,"sdk":[]}`
+   - 其余 → `{}`
+4. `[Rule]` 整域 REJECT `sugar.zhihu.com`（广告埋点与回调整域）。
+
+搜索接口、内容正文本体、`content-promotion/super-coupon/remind`（`{"data":{"show":false}}`）、`creator/people/*/promotion`、`search/clicked_recommendation` 这些带 promotion 字样但无害的接口**都不碰**。
+
+### 参数
+
+| 参数 | 默认 | 作用 |
+|---|---|---|
+| `contentAd` | 开 | 清 `/api/v4/*/recommendation` 的 `ad_info.adjson` |
+| `nextAd` | 开 | 清 `api.zhihu.com/next` 的 `ad_info` |
+| `commercial` | 开 | 商业化投放接口返回空响应 |
+| `debug` | 关 | 清理成功时弹一条系统通知（4 秒节流），用来确认真机命中 |
+
+### 没做的
+
+- **首页信息流广告**：`api.zhihu.com/topstory/recommend` 里是 6 个 `ComponentCard`（SDUI），广告藏在 `dataV1` 里的 `brief: "{\"type\":\"feed_advert\"}"` / `za_ad_info_json` / `glory_adreaper`，结构嵌套深、改坏风险高，本轮没做。
+- **回答页**：本次抓包里完全没有 `/answers/` 请求（点开的都是专栏文章 `/appview/p/<id>`），所以规则同时写了 `articles` 与 `answers` 两种路径，但答案页是否还有别的广告接口未验证。若真机在答案页仍见广告，请重新抓包（`loon_capture_start`）。
+
+### 使用
+
+```ini
+[Plugin]
+https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Zhihu.lpx, enabled=true
+```
+
+脚本地址：`https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Zhihu.js`

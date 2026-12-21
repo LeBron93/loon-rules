@@ -1,4 +1,4 @@
-// 幸运咖（LuckyCoffee / com.bjlc.luckycoffee）App 净化 · Loon 版
+// 瑞幸咖啡（Luckin Coffee / com.bjlc.luckycoffee）App 净化 · Loon 版
 //
 // 背景：capi.lkcoffee.com / ecapi.lkcoffee.com 的业务响应体是 App 层加密后的 base64url 串
 // （实测为 AES-ECB 块结构：同一明文永远得到同一密文，块在响应间可自由复用，密钥随版本下发）。
@@ -9,6 +9,12 @@
 // 前提：App 版本（x-lk-akv）不升级换密钥。升级后若接口恢复打广告，重新抓包替换 LK_EMPTY 即可。
 //
 // 明文页 mkt.lkcoffee.com/webdialog（开屏/首页弹窗广告）没有加密，直接改写成空白页。
+//
+// 另兼容旧版网关 m.lkcoffee.com 上两条早年规则（来自 AD.plugin「瑞幸咖啡」段）：
+//   capi/resource/m/growUp/main          明文里把 popTitle 清空
+//   ecapi/resource/m/member/exchange/page 明文里换成 {"status":"SUCCESS"}
+// 这两条在 5.3.97 的抓包里一次都没出现（新版已走 capi.lkcoffee.com），
+// 有明文和密文两条分支：明文按上面处理，密文照旧整包替换；用 legacy 开关可整体关掉。
 
 // 抓包自 abtest/activeinfos 的「空数据成功」响应密文：320 字符 = 240 字节 = 15 个 16 字节块。
 // 佐证：sys/visual/effect/modules(2 次)、sys/base/getBackgroundConf 这三个语义完全不同的接口
@@ -22,16 +28,19 @@ const LK_EMPTY_HTML =
   "<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}</style>" +
   "</head><body></body></html>";
 
-// 开关名 -> [tag, 中文名]；开关取不到时按默认值处理
+// 开关名 -> { on: 默认值, desc }
 const LK_GROUPS = {
   homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐" },
   popAds: { on: true, desc: "弹窗广告与弹窗商品推荐" },
   mineAds: { on: true, desc: "我的页优惠券红点" },
+  legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
   aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" }
 };
 
-// 加密接口 -> 所属开关。只有命中的接口才会被整包替换，其它一律原样放行。
+// 接口 -> 所属开关。只有命中的接口才会被处理，其它一律原样放行。
+// plain 字段：响应是明文 JSON 时怎么改（"popTitle"=清空弹窗标题，"statusSuccess"=整包换成成功）；
+//            没有 plain 的规则遇到明文一律放行。
 const LK_RULES = [
   { key: "homeAds", name: "首页轮播", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/app\/carousel/i },
   { key: "homeAds", name: "首页广告位", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/app\/adposNew/i },
@@ -41,6 +50,8 @@ const LK_RULES = [
   { key: "homeAds", name: "礼品卡顶部推荐", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/giftCard\/topPage/i },
   { key: "popAds", name: "弹窗商品推荐", re: /ecapi\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList/i },
   { key: "mineAds", name: "我的页优惠券红点", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/myself\/membercouponredspot/i },
+  { key: "legacy", name: "旧网关成长中心弹窗", re: /m\.lkcoffee\.com\/capi\/resource\/m\/growUp\/main/i, plain: "popTitle" },
+  { key: "legacy", name: "旧网关兑换页", re: /m\.lkcoffee\.com\/ecapi\/resource\/m\/member\/exchange\/page/i, plain: "statusSuccess" },
   { key: "homeExtra", name: "AI 按钮", re: /capi\.lkcoffee\.com\/resource\/m\/aigc\/showAIButton/i },
   { key: "homeExtra", name: "成长任务入口", re: /capi\.lkcoffee\.com\/resource\/m\/growUp\/growUpEnter/i },
   { key: "aggressive", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i },
@@ -48,9 +59,11 @@ const LK_RULES = [
   { key: "aggressive", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i }
 ];
 
+const LK_STATUS_SUCCESS = '{"status":"SUCCESS"}';
+
 function lkLog(s) {
   try {
-    console.log("LKCoffee " + s);
+    console.log("Luckin " + s);
   } catch (e) {}
 }
 
@@ -102,6 +115,20 @@ function lkLooksEncrypted(body) {
   return /^[A-Za-z0-9_-]+={0,2}$/.test(s);
 }
 
+// 明文 JSON 的改写（只在规则声明了 plain 时才有意义）；返回 null 表示不改。
+function lkPlainFix(body, mode) {
+  if (typeof body !== "string") return null;
+  const s = body.trim();
+  if (s.charAt(0) !== "{" && s.charAt(0) !== "[") return null;
+  if (mode === "statusSuccess") return LK_STATUS_SUCCESS;
+  if (mode === "popTitle") {
+    const re = /("popTitle"\s*:\s*")[^"]*(")/;
+    if (!re.test(s)) return null;
+    return s.replace(re, "$1$2");
+  }
+  return null;
+}
+
 // 改写响应体后要把跟旧 body 绑定的头一起删掉，否则 App 可能按旧 content-length / gzip 解错。
 function lkCleanHeaders(h) {
   const out = {};
@@ -138,7 +165,7 @@ function lkCleanHeaders(h) {
     return;
   }
 
-  // 2) 加密接口：整包替换成空数据成功密文
+  // 2) 业务接口：密文整包替换，明文按规则声明处理
   let rule = null;
   for (let i = 0; i < LK_RULES.length; i++) {
     if (LK_RULES[i].re.test(url)) {
@@ -156,11 +183,28 @@ function lkCleanHeaders(h) {
     $done({});
     return;
   }
-  if (!lkLooksEncrypted(body)) {
+
+  const encrypted = lkLooksEncrypted(body);
+
+  // 2a) 明文响应：只有声明了 plain 的规则才动，其它一律放行
+  if (!encrypted) {
+    const fixed = rule.plain ? lkPlainFix(body, rule.plain) : null;
+    if (fixed !== null && fixed !== body) {
+      lkLog(rule.name + " -> 明文改写（原 " + body.trim().length + " 字符）");
+      try {
+        $done({ body: fixed, headers: lkCleanHeaders(headers) });
+      } catch (e) {
+        lkLog(rule.name + " 改写异常: " + e);
+        $done({});
+      }
+      return;
+    }
     lkLog(rule.name + " 响应体不像密文（len=" + (body ? body.length : 0) + "），放行");
     $done({});
     return;
   }
+
+  // 2b) 密文响应：整包替换成空数据成功密文
   if (body.trim() === LK_EMPTY) {
     lkLog(rule.name + " 已是空响应，无需改写");
     $done({});

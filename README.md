@@ -155,6 +155,31 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 佐证：`abtest/activeinfos`、`sys/visual/effect/modules`（两次）、`sys/base/getBackgroundConf` 四个语义完全不同的接口，返回的 320 字符密文**前 276 字符逐字节一致**，只有末尾约 44 字符不同（疑似时间戳/请求标识）。
 说明前 13 个 16 字节块就是通用的「成功 + 空数据」信封，与具体业务无关。脚本里的 `LK_EMPTY` 取的就是这一串。
 
+### 2026-12-22：修掉切 tab 闪退 + 照 fmz200 合集补上原生 Rewrite
+
+上一版把三个**模块清单**端点（`sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules`）并进了默认就开的 `homeAds`，整包置空后 App 拿不到模块清单，**实测点底栏 tab 就闪退**。已全部撤回，改成一个**默认关闭**的 `modules` 开关（只为排查保留，别开）：
+
+```ini
+modules = switch,false,type=boolean,tag=模块清单强清（会闪退，勿开）,desc=…
+```
+
+同时照实测有效的合集 `fmz200/wool_scripts`（`Loon/plugin/blockAds.plugin` 第 6324–6330 行那 6 条）移植了**不经过 JS 的原生 `[Rewrite]` 层**（Loon 旧版语法，build 729+ 保证支持）：
+
+```ini
+[Rewrite]
+^https?://capi\.lkcoffee\.com/resource/m/sys/app/adposNew response-body-replace-regex \{.+\} {"status":"SUCCESS"}
+^https?://(ec|c)api\.lkcoffee\.com/resource/m/eorder/product/popAppTagProductList response-body-replace-regex \{.+\} {"status":"SUCCESS"}
+^https?://m\.lkcoffee\.com/ecapi/resource/m/member/exchange/page response-body-replace-regex \{.+\} {"status":"SUCCESS"}
+^https?://m\.lkcoffee\.com/capi/resource/m/growUp/main response-body-replace-regex "popTitle"\s*:\s*"[^"]*" "popTitle":""
+^https?://img0[1-9]\.luckincoffeecdn\.com/group\d/M00/[A-Z0-9]{2}/[A-Z0-9]{2}/[a-zA-Z0-9]{29}\.(jpg|jpeg)_\.webp reject-200
+```
+
+- 前三/四条只在响应体是**明文 JSON** 时命中（密文里没有 `{}`，正则空转），与合集的 `response.body.replace(/\{.+\}/, "{\"status\":\"SUCCESS\"}")` 等价。故意用 `response-body-replace-regex` 而不用 `mock-response-body`：后者会把密文也无条件覆盖成明文。
+- 第五条是广告图 `reject-200`（1×1 空图），所以 `[Mitm]` 同时补上了 `img0*.luckincoffeecdn.com`。
+- 脚本侧照样双保险：所有业务规则都补了 `plain: "statusSuccess"`，明文 JSON 响应也会被脚本换成 `{"status":"SUCCESS"}`（之前脚本对“没声明 plain 的明文”一律放行，这层等于白瞎）。密文路径（密钥族硬门 + `LK_EMPTY` 整包替换）不变。
+- 顺带把 `popAppTagProductList` 的正则从 `ecapi` 扩到 `(ec|c)api`（合集两边都命中）。
+- 离线回归 `lk_selftest.js` 同步更新：`pass=318 fail=0`。
+
 ### 做了什么
 
 **改写（`[Script]`，1 条 `http-response`，按 URL 匹配后走内置规则表）**
@@ -170,7 +195,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 | `ecapi…/eorder/product/popAppTagProductList` | `popAds` | 弹窗商品推荐置空 |
 | `aigc/showAIButton` | `homeExtra`（默认关）| 首页 AI 按钮置空 |
 | `growUp/growUpEnter` | `homeExtra`（默认关）| 成长任务入口置空 |
-| `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `homeAds`（**默认开**）| 首页模块清单/我的页模块清单/首页联系人模块整包清空（2026-12-21 晚从独立的 `aggressive` 开关并入默认组，见下面「为什么装上后广告先没了、等一会儿又回来了」）|
+| `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `modules`（**默认关，开了会闪退**）| 首页模块清单/我的页模块清单/首页联系人模块整包清空。2026-12-21 晚曾并入默认组，**实测点底栏 tab 就闪退**，2026-12-22 已拆回独立的默认关开关 |
 | ~~`resource/ams/v2/version/client`~~ | **不处理（已移除）** | 广告管理系统版本接口。响应密文属**另一套密钥族**（前缀 `DLYsYZrcS_…`），塞 `LK_EMPTY` 会让 App 解密失败直接闪退，详见下面「为什么会闪退」 |
 | ~~`promotion/myself/membercouponredspot`~~ | **不处理（已移除）** | 我的页优惠券红点接口。密文与 `LK_EMPTY` 只共前 21 字符（另一套信封），塞 `LK_EMPTY` 后切「我的」页闪退，详见下面「为什么会闪退」 |
 | `sys/base/homeshop`、`sys/base/prevhomeshop`、`sys/base/location`、`sys/config/value`、`abtest/activeinfos` | `deep`（默认关）| 首页门店/定位/全局配置/AB 分组整包清空 |
@@ -186,9 +211,9 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 |---|---|---|
 | `m.lkcoffee.com/capi/resource/m/growUp/main`（清 `popTitle`） | **已吸收** | 本插件新增 `legacy` 开关，脚本同时支持「明文按规则改写」 |
 | `m.lkcoffee.com/ecapi/resource/m/member/exchange/page`（换 `{"status":"SUCCESS"}`） | **已吸收** | 同上 |
-| `capi…/sys/app/adposNew` 的 `replace(/\{.+\}/…)` | 不采用 | 响应体是 base64url 密文，没有 `{}`，该正则空转 |
-| `ecapi…/popAppTagProductList` 的 `mock("json",…)` | 不采用 | 会把密文换成明文，App 解密失败；与本插件的 `LK_EMPTY` 整包替换正面冲突 |
-| `img0*.luckincoffeecdn.com` 的图片 `reject(200)` | 不采用 | 现行抓包 CDN 路径（`luckymediaadmin/2026/12/05/…jpg_.webp`、`group2/M00/7F/CC/….png`）与该正则不匹配；即使匹配上，reject 图片也会直接破坏界面 |
+| `capi…/sys/app/adposNew` 的 `replace(/\{.+\}/…)` | **已采用（原生 `[Rewrite]`）** | 响应体是 base64url 密文时正则空转、无损；万一是明文 JSON 就直接替成 `{"status":"SUCCESS"}`（2026-12-22 补） |
+| `ecapi…/popAppTagProductList` 的 `mock("json",…)` | **半采用（只取正则，不取 mock）** | `mock` 会把密文也无条件换成明文、App 解密失败；改成 `response-body-replace-regex \{.+\}`，只在明文时命中，密文仍走 `LK_EMPTY` 整包替换 |
+| `img0*.luckincoffeecdn.com` 的图片 `reject(200)` | **已采用（pattern 原样）** | 2026-12-22 按用户反馈补上；注意现行抓包 CDN 路径（`luckymediaadmin/2026/12/05/…jpg_.webp`、`group2/M00/7F/CC/….png`）与合集这条正则（`group\d/M00/XXXX/XXXX/29位.webp`）并不完全对得上，所以它目前更多是兵不血刃的保险；真被命中时只会把广告图换成 1×1 空图 |
 
 顺带说明：现行抓包里**没有出现过 `m.lkcoffee.com`**（135 条请求全部走 `capi` / `ecapi` / `mkt` / `img0*` / `sentry`），旧网关两条属新版已不走的遗留路径，所以 `legacy` 即使关掉也不影响精简效果。
 
@@ -220,20 +245,21 @@ popAds     = switch,true,type=boolean,tag=弹窗广告,desc=
 legacy     = switch,true,type=boolean,tag=旧版网关兼容,desc=
 homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
 deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局配置，高风险）,desc=
+modules    = switch,false,type=boolean,tag=模块清单强清（会闪退，勿开）,desc=
 ```
 
-（共 5 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
+（共 6 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
 
-`homeExtra` / `deep` 默认关（详细原因见下面「已知局限」第 6 条）。原来的 `aggressive` 开关（模块清单三端点）已删除，直接并进了默认就开的 `homeAds`。
+`homeExtra` / `deep` 默认关（详细原因见下面「已知局限」第 6 条）。原来的 `aggressive` 开关已改名为 `modules`，并保持**默认关**（2026-12-22：它管的是三个模块清单端点，并入默认开后实测点底栏 tab 就闪退，已紧急拆回）。
 
 ### 已知局限（必读）
 
 1. **App 升级换密钥后旧密文可能失效**。`LK_EMPTY` 是与 `x-lk-akv` 版本绑定的抓包产物；升级后若广告回来、或首页整块空白，重新抓一条同族「空成功」响应把脚本里的 `LK_EMPTY` 换掉即可（320 字符）。
 2. 因为是整包替换，接口里**非广告字段也会一并清空**（只对上面列出的展示位接口这么做，不影响下单/支付/门店/优惠券本身）。
-3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com` 四个主机（最后一个只为 `legacy` 旧网关留的，新版已不走）。
-4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例 + 异族样本跑 305 条断言，0 失败）。
-5. **已经踩过三次闪退坑**（`ams/v2/version/client` 导致打开即崩、`membercouponredspot` 导致切 tab 闪退、底栏试验的 `sysDict` / `batchmodulecontrol` 导致打开即崩），三个端点都已从规则里删除，并新增了无条件的「密钥族硬门」——详见下面「为什么会闪退」。
-6. `homeExtra` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。（`aggressive` 已取消，模块清单三端点现在默认就清空。）
+3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com`, `img0*.luckincoffeecdn.com` 五个（`m.lkcoffee.com` 只为 `legacy` 旧网关留的，新版已不走；`img0*` 是 2026-12-22 为广告图 `reject-200` 补的）。
+4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例 + 异族样本跑 318 条断言，0 失败）。
+5. **已经踩过四次闪退坑**（`ams/v2/version/client` 导致打开即崩、`membercouponredspot` 导致切 tab 闪退、底栏试验的 `sysDict` / `batchmodulecontrol` 导致打开即崩），前三个端点已从规则里删掉并新增了无条件的「密钥族硬门」；第四个（2026-12-22）是三个模块清单端点整包置空导致切 tab 闪退，已挪进默认关的 `modules` 开关——详见下面「为什么会闪退」。
+6. `homeExtra` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。（`aggressive` 已改名为默认关的 `modules`，三个模块清单端点默认放行——开了会切 tab 闪退。）
 7. **底栏的「电商」「会员卡」两个 tab 去不掉**：抓包里的 135 条请求没有任何控制底栏的接口；把最像的两个入口开关接口（`sys/sysDict`、`gatekeeper/batchmodulecontrol`）整包置空后 App 打开即闪退，所以已经彻底删掉这两个端点的处理（连开关都不再提供）。底栏是 App 原生写死的，Loon 只能在网络层动手、改不了界面。
 8. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
 
@@ -244,11 +270,13 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 1. 启动阶段先回的是小接口（`carousel` / `adposNew` / `effect/modules` 等，一条几百字节～几 KB），插件把它们替成空数据，所以打开瞬间看着干净。
 2. 随后才陆续回来一批**大体积模块清单**：`sys/common/modules`（单次 25 KB，抓包里一共回了 6 次）、`sys/base/mySectionShow`（14 KB）、`sys/config/value`（8.6 KB）、`sys/sysDict`（4.4 KB）、`gatekeeper/batchmodulecontrol`（3.2 KB）。
 3. App 拿到这些模块清单后才把「活动/推荐/营销卡片」渲染出来 —— 这些内容之前被当成普通功能模块没动，所以看起来就是「等一会儿广告又回来了」。
-4. 抓包里 135 条请求**没有任何第三方广告 SDK 域名**，广告素材全部来自 `img0x.luckincoffeecdn.com` 的 CDN 图片，图片只是在渲染模块清单时被拉取，把上游模块清掉才是正确做法。
+4. 抓包里 135 条请求**没有任何第三方广告 SDK 域名**，广告素材全部来自 `img0x.luckincoffeecdn.com` 的 CDN 图片，图片只是在渲染模块清单时被拉取。**但 2026-12-22 实测：把模块清单整包清掉（`modules`）会直接闪退**，所以现在的做法改成对可安全下手的明文响应体/广告图片动手（原生 `[Rewrite]` + 广告图 `reject-200`）。
 
 所以本版新增了 `deep` 开关（**默认关**）：清首页门店（`homeshop` / `prevhomeshop`）、定位（`sys/base/location`）、全局配置（`sys/config/value`）、AB 分组（`abtest/activeinfos`）。这些接口也参与广告/模块下发，但同时挂着点单功能，默认不敢开。（字典 `sysDict` 与模块开关 `batchmodulecontrol` 曾试着单独搞一个开关，结果置空后打开即闪退，已彻底删除。）
 
-如果还有残留：`homeAds` 里已经包含那三个**模块清单**端点（`sys/common/modules` 25KB、`sys/base/mySectionShow` 14KB、`sys/homePage/contactor/modules`），所以剩下的嫌疑只有两类——要么是没覆盖到的接口，要么是被 `deep` 拦在门外的几个接口（`homeshop` / `config/value` / `abtest/activeinfos`，默认关）。
+2026-12-22 补充：`sys/common/modules`（25KB）、`sys/base/mySectionShow`（14KB）、`sys/homePage/contactor/modules` 这三个**模块清单**端点确实能掉广告，但整包置空后**点底栏 tab 就闪退**，所以它们现在归默认关的 `modules` 开关（只为排查保留）。想挡「过一会儿广告又回来」目前靠原生 `[Rewrite]` 把明文响应换成 `{"status":"SUCCESS"}` 和广告图 `reject-200`。
+
+如果还有残留：那三个**模块清单**端点已经被 `modules` 挡在门外（默认开），所以剩下的嫌疑只有两类——要么是没覆盖到的接口，要么是被 `deep` 拦在门外的几个接口（`homeshop` / `config/value` / `abtest/activeinfos`，默认关）。
 
 排查方法：打开瑞幸复现一次，然后用 Loon 的 MCP `script_run` 读 `$persistentStore.read("lk_trace_v1")`，每条记录长这样：
 
@@ -289,6 +317,11 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 - 这两个接口的密文与 `LK_EMPTY` 同族（共同前缀 42 / 43 字符），所以密钥族硬门拦不住它们（它们本来就是合法同族）。
 - 但它们是「系统字典」和「模块开关」，含非广告的全局配置；整包置空后 App 启动时拿不到这些开关/字典就会崩，表现就是打开即闪退。
 - 因此这两个端点已从规则里彻底删除，对应的 `tabBar` 开关也不再提供（之前开过这个开关的，更新插件后参数会自动消失）。
+
+**第 4 次（2026-12-22）：点底栏 tab 就闪退 —— 三个模块清单端点**
+
+- `sys/common/modules`（25KB）、`sys/base/mySectionShow`（14KB）、`sys/homePage/contactor/modules` 与 `LK_EMPTY` 同族，硬门拦不住；整包置空后 App 拿不到页面模块清单，**切 tab 时就崩**。
+- 已把这三个端点从 `homeAds` 里抽出来，放进单独的 `modules` 开关并**默认关**。除非你在排查，否则不要开。
 
 **现在的保护：密钥族硬门（无条件生效）**
 

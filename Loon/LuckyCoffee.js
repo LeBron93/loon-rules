@@ -21,6 +21,10 @@
 // 已按这条红线移除的端点（不要再加回来，除非能抓到它们自己族的空响应密文）：
 //   resource/ams/v2/version/client        前缀 DLYsYZrcS_… 另一套密钥 → 打开即闪退
 //   promotion/myself/membercouponredspot  与 LK_EMPTY 只共前 21 字符，是另一套信封 → 切「我的」页闪退
+//   sys/sysDict、gatekeeper/batchmodulecontrol
+//       这两个与 LK_EMPTY 同族（前缀 42/43 字符），不是密钥族问题；2026-12-21 为了
+//       去掉底栏的「电商」「会员卡」两个 tab 把它们整包置空，结果 App 读不到系统字典 /
+//       模块开关，打开即闪退 → 已彻底删除，不要再给这两个接口塞 LK_EMPTY。
 //
 // 另兼容旧版网关 m.lkcoffee.com 上两条早年规则（来自 AD.plugin「瑞幸咖啡」段）：
 //   capi/resource/m/growUp/main          明文里把 popTitle 清空
@@ -51,12 +55,7 @@ const LK_GROUPS = {
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
   aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" },
-  deep: { on: false, desc: "首页门店/全局配置/字典/模块开关（可能影响点单）" },
-  // 试验性开关：底栏的「电商」「会员卡」两个 tab 我们没有直接抓到控制它的接口，
-  // 抓包里最像「功能入口开关」的是 gatekeeper/batchmodulecontrol（模块开关）和
-  // sys/sysDict（系统字典），两者本来挂在 deep 里。拆出来单独一个开关，方便用户
-  // 单独验证底栏能不能被服务端配置去掉，而不必连首页门店/定位一起清空。
-  tabBar: { on: false, desc: "底栏精简试验：模块开关与系统字典整包置空（可能影响点单）" }
+  deep: { on: false, desc: "首页门店/全局配置（可能影响点单）" }
 };
 
 // 接口 -> 所属开关。只有命中的接口才会被处理，其它一律原样放行。
@@ -83,11 +82,9 @@ const LK_RULES = [
   { key: "deep", name: "上次首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/prevhomeshop/i },
   { key: "deep", name: "定位信息", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/location/i },
   { key: "deep", name: "全局配置", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/config\/value/i },
-  // 系统字典 / 模块开关：原来挂在 deep 下，现独立成 tabBar 开关（底栏「电商」「会员卡」试验）。
-  // 两者密文族前缀均与 LK_EMPTY 一致（实测 42 / 43 字符），替换不会因密钥族不同而闪退；
-  // 但内容被清空后 App 读到的功能开关变少，可能影响点单入口，所以默认关闭。
-  { key: "tabBar", name: "系统字典", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/sysDict/i },
-  { key: "tabBar", name: "模块开关", re: /capi\.lkcoffee\.com\/resource\/m\/gatekeeper\/batchmodulecontrol/i },
+  // 已删除（底栏试验，开即闪退，勿加回）：
+  //   capi…/sys/sysDict                  系统字典，整包置空后 App 打开即闪退
+  //   capi…/gatekeeper/batchmodulecontrol 模块开关，同上
   { key: "deep", name: "AB 分组", re: /capi\.lkcoffee\.com\/resource\/m\/abtest\/activeinfos/i }
 ];
 

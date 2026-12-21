@@ -11,9 +11,16 @@
 // 明文页 mkt.lkcoffee.com/webdialog（开屏/首页弹窗广告）没有加密，直接改写成空白页。
 //
 // 【红线】不要往「不同密钥族」的接口里塞 LK_EMPTY：
-// resource/ams/v2/version/client 的响应密文是另一套前缀（DL YsYZrcS_… 开头，640 字符），
-// 与 LK_EMPTY（sjGdP6Ka-… 开头）不同族，塞进去 App 解不开 → 启动阶段直接闪退。
-// 所以这个端点已被移除，也请不要再加回来（除非能抓到它自己族的空响应密文）。
+// 同一把密钥下，同一套「响应信封」的不同接口，密文前 40 字符逐字节一致
+// （实测 carousel / adposNew / effect/modules / getBackgroundConf / pushshop / giftCard /
+//   popAppTagProductList / common/modules / homeshop ... 全都是这样）。
+// 前缀不一致就说明：要么换了密钥，要么这个接口的信封结构根本不是这一套，
+// 塞进去 App 解不开或者解出畸形数据 → 直接闪退。
+// 所以脚本里加了一道「密钥族硬门」：前缀（前 40 字符）与 LK_EMPTY 不一致的一律原样放行，绝不替换。
+//
+// 已按这条红线移除的端点（不要再加回来，除非能抓到它们自己族的空响应密文）：
+//   resource/ams/v2/version/client        前缀 DLYsYZrcS_… 另一套密钥 → 打开即闪退
+//   promotion/myself/membercouponredspot  与 LK_EMPTY 只共前 21 字符，是另一套信封 → 切「我的」页闪退
 //
 // 另兼容旧版网关 m.lkcoffee.com 上两条早年规则（来自 AD.plugin「瑞幸咖啡」段）：
 //   capi/resource/m/growUp/main          明文里把 popTitle 清空
@@ -27,6 +34,10 @@
 // 说明前 13 个块就是通用的「code 正常 + data 为空」信封，与具体业务数据无关。
 const LK_EMPTY = "sjGdP6Ka-rarKkNiKWMi4WFdoWKe81zVGGMmJ8s1-LMK7OBSZdMeCFGCkfC1wy_amLUTJ0bubYgt8m_qOlNU88OeBDqO-bxiiV1-WxNkSGq-0xAamO3NTMA_hk2TFwsgAQuWChEGUVkIWtNJLnsTjVehPCuEUol3i3QVLRHz020VF-V-EWvDJWq1vLVJ1imKbnVp3qSvdtXfeJluoyZpVTNj6u0UiZaN3oBp4Af1xrm_qI3AEpej98PQnKI_gH_ZQCgjO_vyFRvBcZF-l6XnviWd-rNlSzEAob6b5E61SfZ85JFF1T1_KknAezxzb9OH";
 
+// 密钥族指纹：同一族的响应密文这 40 个字符逐字节相同（实测同族样本最短共同前缀 42 字符，
+// 异族样本要么 0 字符要么只有 21 字符）。低于 40 就判定不同族，直接放行。
+const LK_FAMILY = LK_EMPTY.slice(0, 40);
+
 const LK_EMPTY_HTML =
   '<!doctype html><html><head><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -37,7 +48,6 @@ const LK_EMPTY_HTML =
 const LK_GROUPS = {
   homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐" },
   popAds: { on: true, desc: "弹窗广告与弹窗商品推荐" },
-  mineAds: { on: true, desc: "我的页优惠券红点" },
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
   aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" },
@@ -55,7 +65,8 @@ const LK_RULES = [
   { key: "homeAds", name: "推荐门店推送", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/location\/pushshop/i },
   { key: "homeAds", name: "礼品卡顶部推荐", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/giftCard\/topPage/i },
   { key: "popAds", name: "弹窗商品推荐", re: /ecapi\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList/i },
-  { key: "mineAds", name: "我的页优惠券红点", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/myself\/membercouponredspot/i },
+  // 已移除：promotion/myself/membercouponredspot（我的页优惠券红点）。
+  // 它的密文与 LK_EMPTY 只共前 21 字符，是另一套信封，替换后 App 解出畸形数据 → 切 tab 闪退。
   { key: "legacy", name: "旧网关成长中心弹窗", re: /m\.lkcoffee\.com\/capi\/resource\/m\/growUp\/main/i, plain: "popTitle" },
   { key: "legacy", name: "旧网关兑换页", re: /m\.lkcoffee\.com\/ecapi\/resource\/m\/member\/exchange\/page/i, plain: "statusSuccess" },
   { key: "homeExtra", name: "AI 按钮", re: /capi\.lkcoffee\.com\/resource\/m\/aigc\/showAIButton/i },
@@ -228,12 +239,25 @@ function lkCleanHeaders(h) {
   }
 
   // 密文响应：整包替换成空数据成功密文
-  // 家族自检：LK_EMPTY 来自 abtest/activeinfos 那一族（前缀 sjGdP6Ka-…）。
-  // 若原 body 不是同族（前 24 字符不同），日志会带上族提示；目前只有
-  // promotion/myself/membercouponredspot（364 字符）属这种情况，官方实测可用，故仍替换。
-  const sameFamily = body.replace(/\s+/g, "").slice(0, 24) === LK_EMPTY.slice(0, 24);
-  if (body.replace(/\s+/g, "") === LK_EMPTY) {
+  // 密钥族硬门：只有与 LK_EMPTY 同一密钥族的密文才允许替换（前缀逐字节一致）。
+  // 前缀不同 = 另一套密钥或另一套信封 → App 解不开/解出畸形数据会闪退，一律原样放行。
+  const packed = body.replace(/\s+/g, "");
+  if (packed === LK_EMPTY) {
     lkLog(rule.name + " 已是空响应，无需改写 " + lkShort(url));
+    $done({});
+    return;
+  }
+  if (packed.slice(0, 40) !== LK_FAMILY) {
+    lkLog(
+      rule.name +
+        " 密文族不同，已放行 " +
+        lkShort(url) +
+        "（原 " +
+        packed.length +
+        " 字符，前缀 " +
+        packed.slice(0, 16) +
+        "）"
+    );
     $done({});
     return;
   }
@@ -243,9 +267,7 @@ function lkCleanHeaders(h) {
       lkShort(url) +
       "（原 " +
       body.trim().length +
-      " 字符" +
-      (sameFamily ? "" : "，密文族不同!") +
-      "）"
+      " 字符）"
   );
   try {
     $done({ body: LK_EMPTY, headers: lkCleanHeaders(headers) });

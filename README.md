@@ -157,7 +157,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 
 ### 做了什么
 
-**改写（`[Script]`，4 条 `http-response`）**
+**改写（`[Script]`，1 条 `http-response`，按 URL 匹配后走内置规则表）**
 
 | 接口（`/resource/m/…`） | 开关 | 效果 |
 |---|---|---|
@@ -170,7 +170,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 | `ecapi…/eorder/product/popAppTagProductList` | `popAds` | 弹窗商品推荐置空 |
 | `aigc/showAIButton` | `homeExtra`（默认关）| 首页 AI 按钮置空 |
 | `growUp/growUpEnter` | `homeExtra`（默认关）| 成长任务入口置空 |
-| `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `aggressive`（默认关）| 通用模块/我的页模块整包清空 |
+| `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `homeAds`（**默认开**）| 首页模块清单/我的页模块清单/首页联系人模块整包清空（2026-12-21 晚从独立的 `aggressive` 开关并入默认组，见下面「为什么装上后广告先没了、等一会儿又回来了」）|
 | ~~`resource/ams/v2/version/client`~~ | **不处理（已移除）** | 广告管理系统版本接口。响应密文属**另一套密钥族**（前缀 `DLYsYZrcS_…`），塞 `LK_EMPTY` 会让 App 解密失败直接闪退，详见下面「为什么会闪退」 |
 | ~~`promotion/myself/membercouponredspot`~~ | **不处理（已移除）** | 我的页优惠券红点接口。密文与 `LK_EMPTY` 只共前 21 字符（另一套信封），塞 `LK_EMPTY` 后切「我的」页闪退，详见下面「为什么会闪退」 |
 | `sys/base/homeshop`、`sys/base/prevhomeshop`、`sys/base/location`、`sys/config/value`、`abtest/activeinfos` | `deep`（默认关）| 首页门店/定位/全局配置/AB 分组整包清空 |
@@ -207,7 +207,8 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 - 只有「长得像密文」的响应体才替换（先剔掉空白，再要求 `^[A-Za-z0-9+/_-]+={0,2}$` 且 ≥ 64 字符）：明文 JSON、空体、502 错误页一律放行，不会误伤。
 - 幂等：响应体已经是 `LK_EMPTY` 时直接 `$done({})` 不再包裹。
 - **密钥族硬门**：替换前先比对「去空白后的前 40 字符」是否与 `LK_EMPTY` 的前 40 字符逐字节相同（同族实测最短共 42 字符，异族最多 21 字符），不同族就原样放行并打日志。这道门不接管任何开关，无条件生效。
-- `[Script]` 正则按接口名精确列举，不写 `capi.lkcoffee.com/resource/m/` 通配，避免对正常数据接口多跑一遍脚本；`homeshop` / `config/value` / `abtest/activeinfos` 归 `deep` 管，默认关。
+- `[Script]` 只保留一条 `http-response`，正则是 `^https?://[a-z0-9.-]*lkcoffee.com/`（把整台 lkcoffee 主机的响应都过一遍脚本，未命中的走「未匹配规则」直接放行并记轨迹），目的是把没覆盖到的接口扒出来。`homeshop` / `config/value` / `abtest/activeinfos` 归 `deep` 管，默认关。
+- 运行时轨迹：脚本往 `$persistentStore` 的 `lk_trace_v1` 记最近 60 条 `[时间, 主机+路径, body 长度, 前缀 16, 动作]`，动作码 `empty:xxx`（已清空）/ `off:xxx`（被开关放行）/ `norule`（没命中任何规则）/ `famdiff:xxx`（密钥族不同被硬门放行）/ `plain:` / `notenc:`。用 Loon 的 MCP `script_run` 读 `$persistentStore.read("lk_trace_v1")` 就能看出来哪个接口漏了。
 - 日志前缀 `Luckin` + 接口短路径（如 `Luckin 首页轮播 -> 整包替换为空响应 /resource/m/sys/app/carousel（原 364 字符）`），Loon → 日志里可以直接看出哪条命中、哪条被开关放行。
 
 ### 开关（`[Argument]`）
@@ -218,13 +219,12 @@ homeAds    = switch,true,type=boolean,tag=首页广告与装饰,desc=
 popAds     = switch,true,type=boolean,tag=弹窗广告,desc=
 legacy     = switch,true,type=boolean,tag=旧版网关兼容,desc=
 homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
-aggressive = switch,false,type=boolean,tag=首页/我的页模块清单（高风险，广告残留多半在这）,desc=
 deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局配置，高风险）,desc=
 ```
 
-（共 6 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
+（共 5 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
 
-`homeExtra` / `aggressive` / `deep` 默认关（详细原因见下面「已知局限」第 6 条）。
+`homeExtra` / `deep` 默认关（详细原因见下面「已知局限」第 6 条）。原来的 `aggressive` 开关（模块清单三端点）已删除，直接并进了默认就开的 `homeAds`。
 
 ### 已知局限（必读）
 
@@ -233,7 +233,7 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com` 四个主机（最后一个只为 `legacy` 旧网关留的，新版已不走）。
 4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例 + 异族样本跑 305 条断言，0 失败）。
 5. **已经踩过三次闪退坑**（`ams/v2/version/client` 导致打开即崩、`membercouponredspot` 导致切 tab 闪退、底栏试验的 `sysDict` / `batchmodulecontrol` 导致打开即崩），三个端点都已从规则里删除，并新增了无条件的「密钥族硬门」——详见下面「为什么会闪退」。
-6. `homeExtra` / `aggressive` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
+6. `homeExtra` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。（`aggressive` 已取消，模块清单三端点现在默认就清空。）
 7. **底栏的「电商」「会员卡」两个 tab 去不掉**：抓包里的 135 条请求没有任何控制底栏的接口；把最像的两个入口开关接口（`sys/sysDict`、`gatekeeper/batchmodulecontrol`）整包置空后 App 打开即闪退，所以已经彻底删掉这两个端点的处理（连开关都不再提供）。底栏是 App 原生写死的，Loon 只能在网络层动手、改不了界面。
 8. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
 
@@ -248,7 +248,15 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 
 所以本版新增了 `deep` 开关（**默认关**）：清首页门店（`homeshop` / `prevhomeshop`）、定位（`sys/base/location`）、全局配置（`sys/config/value`）、AB 分组（`abtest/activeinfos`）。这些接口也参与广告/模块下发，但同时挂着点单功能，默认不敢开。（字典 `sysDict` 与模块开关 `batchmodulecontrol` 曾试着单独搞一个开关，结果置空后打开即闪退，已彻底删除。）
 
-如果还有残留，建议按风险从小到大手动试：`aggressive`（通用模块/我的页模块）→ `deep`（门店/配置）。开了页面变空就关回去；改完在 Loon 里刷新/重装插件生效。
+如果还有残留：`homeAds` 里已经包含那三个**模块清单**端点（`sys/common/modules` 25KB、`sys/base/mySectionShow` 14KB、`sys/homePage/contactor/modules`），所以剩下的嫌疑只有两类——要么是没覆盖到的接口，要么是被 `deep` 拦在门外的几个接口（`homeshop` / `config/value` / `abtest/activeinfos`，默认关）。
+
+排查方法：打开瑞幸复现一次，然后用 Loon 的 MCP `script_run` 读 `$persistentStore.read("lk_trace_v1")`，每条记录长这样：
+
+```
+[1766300000000,"capi.lkcoffee.com/resource/m/sys/common/modules",25260,"sjGdP6Ka-rarKkNi","empty:通用模块"]
+```
+
+动作码含义：`empty:` 已清空、`off:` 被开关放行、`norule` 没命中任何规则（就是漏掉的接口）、`famdiff:` 密文族不同被硬门放行、`plain:`/`notenc:` 是明文或不是密文。看到 `norule` 或 `famdiff:` 的路径，就是下一个要补的接口。
 
 也可以自查：复现后看 Loon → 日志，搜 `Luckin`。能看到两类行：`Luckin xxx -> 整包替换为空响应 /resource/m/…`（已拦）和 `Luckin xxx 开关 xxx 关闭，放行 /resource/m/…`（被开关放行，就是它）。把放行的接口名发我，就能把它归到一个新开关里。
 

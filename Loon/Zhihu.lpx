@@ -1,0 +1,23 @@
+#!name=知乎 App 去广告
+#!desc=去掉知乎 App「自己搜话题 → 点开回答/文章 → 内容下方推荐流里的广告」。抓包（704 条 HTTP 记录）确认：内容页下方的广告不是网页 SSR 出来的（/appview/p/<id> 的 HTML 里 ad_info/adjson/advert/is_ad/ad_zone 计数全为 0），而是 App 原生读推荐接口 https://www.zhihu.com/api/v4/articles/<id>/recommendation 的响应：顶层 ['paging','data','recommend_info','ad_info']，data 里 10 条推荐阅读是干净的，广告全部装在 ad_info.adjson（字符串化 JSON）的 ads 数组里，实测是 big_image_plutus / video_plutus 模板、ad_zone_id 1620、埋点 sugar.zhihu.com/plutus_adreaper。本插件的做法：把 adjson 里 ads 清空成 []（保留 ad_info 外壳，避免 App 空指针），data 数组原样不动；api.zhihu.com/next 每条 item 的 ad_info 按原生空占位清理；commercial_api（开屏/顶部 banner/浮层/二楼/下拉刷新/sdk 预取）与 ad-style-service 返回抓包里实测的「无广告时空响应形态」兜底；sugar.zhihu.com 广告埋点与回调整域 REJECT。搜索接口、内容正文本体均不触碰。若真机在答案页仍见广告，说明答案走的是另一条接口，请抓包后补规则。
+#!author=LeBron93
+#!homepage=https://github.com/LeBron93/loon-rules
+#!date=2026-12-21
+#!tag=去广告,知乎
+
+[Argument]
+contentAd = switch,true,type=boolean,tag=内容页推荐位广告,desc=清空 /api/v4/*/recommendation 响应里 ad_info.adjson 的 ads 数组（内容下方的 plutus 大图/视频广告）data 数组原样保留
+nextAd = switch,true,type=boolean,tag=next 接口广告位,desc=清理 api.zhihu.com/next 每条 item 里的 ad_info 广告串 按 App 原生空占位形态
+commercial = switch,true,type=boolean,tag=商业化投放接口兜底,desc=commercial_api（开屏 launch_v2、顶部 banner、浮层、二楼、下拉刷新、sdk prefetch）与 ad-style-service 直接返回实测的无广告空响应形态
+debug = switch,false,type=boolean,tag=调试通知,desc=每次清理成功弹一条系统通知（4 秒内最多一条）方便确认真机命中
+
+[Rule]
+DOMAIN, sugar.zhihu.com, REJECT
+
+[Script]
+http-response ^https?:\/\/(www|api)\.zhihu\.com\/api\/v4\/[^?]*\/recommendation(\?|$) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Zhihu.js,requires-body=true,timeout=60,tag=知乎_内容推荐位,enable=true,argument={contentAd,nextAd,commercial,debug}
+http-response ^https?:\/\/(api|www)\.zhihu\.com\/(api\/v4\/)?next(\?|$) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Zhihu.js,requires-body=true,timeout=60,tag=知乎_next,enable=true,argument={contentAd,nextAd,commercial,debug}
+http-response ^https?:\/\/(api|www)\.zhihu\.com\/(commercial_api|ad-style-service)\/ script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Zhihu.js,requires-body=true,timeout=60,tag=知乎_商业化接口,enable=true,argument={contentAd,nextAd,commercial,debug}
+
+[Mitm]
+hostname = www.zhihu.com, api.zhihu.com

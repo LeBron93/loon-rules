@@ -26,12 +26,16 @@
 //       去掉底栏的「电商」「会员卡」两个 tab 把它们整包置空，结果 App 读不到系统字典 /
 //       模块开关，打开即闪退 → 已彻底删除，不要再给这两个接口塞 LK_EMPTY。
 //
-// 2026-12-21 晚：把 sys/common/modules（首页模块清单，单次 25KB）、sys/base/mySectionShow
-// （我的页模块清单，14KB）、sys/homePage/contactor/modules 从「高风险的 aggressive 开关」
-// 并进默认就开的 homeAds。原因：同一台机器上装了两份同名插件（旧那份来源 URL 未知、
-// 参数改不了、stored 里 aggressive=false），Loon 每个请求只会跑第一个命中的脚本，
-// 旧那份一放行效果就全没了 —— 首页/我的页的广告残留就在这三个接口里，不能靠一个
-// 需要用户手动打开的开关来兜。
+// （已作废）2026-12-21 晚曾把 sys/common/modules（首页模块清单，单次 25KB）、
+// sys/base/mySectionShow（我的页模块清单，14KB）、sys/homePage/contactor/modules
+// 并进默认就开的 homeAds —— 真机上这直接导致「点底栏 tab 就闪退」，已撤回，见下面的 12-22 说明。
+//
+// 2026-12-22：用户实测「点底栏 tab 就闪退」→ 把上面这三个模块清单端点从默认开启的
+// homeAds 里撤出来，单独放进默认关闭的 modules 开关（实测整包置空它们 = 切 tab 闪退）。
+// 同时照 fmz200/wool_scripts blockAds.plugin 的做法补上「明文整包替换」：
+// 那个合集插件对 adposNew / popAppTagProductList 就是直接把明文 JSON 换成 {"status":"SUCCESS"}，
+// 而我们的脚本以前遇到「没声明 plain 的明文响应」一律放行 → 明文接口的广告从来没被清掉过。
+// 现在所有业务规则都声明了 plain: "statusSuccess"，明文走整包替换，密文仍走密钥族硬门替换。
 //
 // 另兼容旧版网关 m.lkcoffee.com 上两条早年规则（来自 AD.plugin「瑞幸咖啡」段）：
 //   capi/resource/m/growUp/main          明文里把 popTitle 清空
@@ -57,41 +61,45 @@ const LK_EMPTY_HTML =
 
 // 开关名 -> { on: 默认值, desc }
 const LK_GROUPS = {
-  homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐 + 首页与我的页模块清单" },
+  homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐" },
   popAds: { on: true, desc: "弹窗广告与弹窗商品推荐" },
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
-  deep: { on: false, desc: "首页门店/全局配置（可能影响点单）" }
+  deep: { on: false, desc: "首页门店/全局配置（可能影响点单）" },
+  modules: { on: false, desc: "首页/我的页模块清单整包置空（实测切 tab 闪退，勿开）" }
 };
 
 // 接口 -> 所属开关。只有命中的接口才会被处理，其它一律原样放行。
-// plain 字段：响应是明文 JSON 时怎么改（"popTitle"=清空弹窗标题，"statusSuccess"=整包换成成功）；
-//            没有 plain 的规则遇到明文一律放行。
+// plain 字段：响应是明文 JSON 时怎么改（"popTitle"=清空弹窗标题，"statusSuccess"=整包换成成功）。
+//            业务接口一律声明 statusSuccess：明文直接整包替换（合集插件同款做法），
+//            密文仍走下面的密钥族硬门 + LK_EMPTY 整包替换。
 const LK_RULES = [
-  { key: "homeAds", name: "首页轮播", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/app\/carousel/i },
-  { key: "homeAds", name: "首页广告位", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/app\/adposNew/i },
-  { key: "homeAds", name: "首页视觉特效", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/visual\/effect\/modules/i },
-  { key: "homeAds", name: "首页背景图", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/getBackgroundConf/i },
-  { key: "homeAds", name: "推荐门店推送", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/location\/pushshop/i },
-  { key: "homeAds", name: "礼品卡顶部推荐", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/giftCard\/topPage/i },
-  { key: "homeAds", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i },
-  { key: "homeAds", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i },
-  { key: "homeAds", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i },
-  { key: "popAds", name: "弹窗商品推荐", re: /ecapi\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList/i },
+  { key: "homeAds", name: "首页轮播", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/app\/carousel/i, plain: "statusSuccess" },
+  { key: "homeAds", name: "首页广告位", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/app\/adposNew/i, plain: "statusSuccess" },
+  { key: "homeAds", name: "首页视觉特效", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/visual\/effect\/modules/i, plain: "statusSuccess" },
+  { key: "homeAds", name: "首页背景图", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/getBackgroundConf/i, plain: "statusSuccess" },
+  { key: "homeAds", name: "推荐门店推送", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/location\/pushshop/i, plain: "statusSuccess" },
+  { key: "homeAds", name: "礼品卡顶部推荐", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/giftCard\/topPage/i, plain: "statusSuccess" },
+  // 下面三个模块清单端点：整包置空后 App 读不到模块 → 点底栏 tab 闪退。
+  // 2026-12-22 起归到默认关闭的 modules 开关，别挪回 homeAds。
+  { key: "modules", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i, plain: "statusSuccess" },
+  { key: "modules", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i, plain: "statusSuccess" },
+  { key: "modules", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i, plain: "statusSuccess" },
+  { key: "popAds", name: "弹窗商品推荐", re: /(ec|c)api\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList/i, plain: "statusSuccess" },
   // 已移除：promotion/myself/membercouponredspot（我的页优惠券红点）。
   // 它的密文与 LK_EMPTY 只共前 21 字符，是另一套信封，替换后 App 解出畸形数据 → 切 tab 闪退。
   { key: "legacy", name: "旧网关成长中心弹窗", re: /m\.lkcoffee\.com\/capi\/resource\/m\/growUp\/main/i, plain: "popTitle" },
   { key: "legacy", name: "旧网关兑换页", re: /m\.lkcoffee\.com\/ecapi\/resource\/m\/member\/exchange\/page/i, plain: "statusSuccess" },
-  { key: "homeExtra", name: "AI 按钮", re: /capi\.lkcoffee\.com\/resource\/m\/aigc\/showAIButton/i },
-  { key: "homeExtra", name: "成长任务入口", re: /capi\.lkcoffee\.com\/resource\/m\/growUp\/growUpEnter/i },
-  { key: "deep", name: "首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/homeshop/i },
-  { key: "deep", name: "上次首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/prevhomeshop/i },
-  { key: "deep", name: "定位信息", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/location/i },
-  { key: "deep", name: "全局配置", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/config\/value/i },
+  { key: "homeExtra", name: "AI 按钮", re: /capi\.lkcoffee\.com\/resource\/m\/aigc\/showAIButton/i, plain: "statusSuccess" },
+  { key: "homeExtra", name: "成长任务入口", re: /capi\.lkcoffee\.com\/resource\/m\/growUp\/growUpEnter/i, plain: "statusSuccess" },
+  { key: "deep", name: "首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/homeshop/i, plain: "statusSuccess" },
+  { key: "deep", name: "上次首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/prevhomeshop/i, plain: "statusSuccess" },
+  { key: "deep", name: "定位信息", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/location/i, plain: "statusSuccess" },
+  { key: "deep", name: "全局配置", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/config\/value/i, plain: "statusSuccess" },
   // 已删除（底栏试验，开即闪退，勿加回）：
   //   capi…/sys/sysDict                  系统字典，整包置空后 App 打开即闪退
   //   capi…/gatekeeper/batchmodulecontrol 模块开关，同上
-  { key: "deep", name: "AB 分组", re: /capi\.lkcoffee\.com\/resource\/m\/abtest\/activeinfos/i }
+  { key: "deep", name: "AB 分组", re: /capi\.lkcoffee\.com\/resource\/m\/abtest\/activeinfos/i, plain: "statusSuccess" }
 ];
 
 const LK_STATUS_SUCCESS = '{"status":"SUCCESS"}';

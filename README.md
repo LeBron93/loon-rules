@@ -157,7 +157,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 
 ### 做了什么
 
-**改写（`[Script]`，5 条 `http-response`）**
+**改写（`[Script]`，4 条 `http-response`）**
 
 | 接口（`/resource/m/…`） | 开关 | 效果 |
 |---|---|---|
@@ -172,7 +172,7 @@ https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/Meituan.lpx, ena
 | `aigc/showAIButton` | `homeExtra`（默认关）| 首页 AI 按钮置空 |
 | `growUp/growUpEnter` | `homeExtra`（默认关）| 成长任务入口置空 |
 | `sys/common/modules`、`sys/base/mySectionShow`、`sys/homePage/contactor/modules` | `aggressive`（默认关）| 通用模块/我的页模块整包清空 |
-| `resource/ams/v2/version/client` | `amsAd`（默认开）| 广告管理系统的版本/开关下发置空 |
+| ~~`resource/ams/v2/version/client`~~ | **不处理（已移除）** | 广告管理系统版本接口。响应密文属**另一套密钥族**（前缀 `DLYsYZrcS_…`），塞 `LK_EMPTY` 会让 App 解密失败直接闪退，详见下面「为什么会闪退」 |
 | `sys/base/homeshop`、`sys/base/prevhomeshop`、`sys/base/location`、`sys/config/value`、`sys/sysDict`、`gatekeeper/batchmodulecontrol`、`abtest/activeinfos` | `deep`（默认关）| 首页门店/全局配置/字典/模块开关/AB 分组整包清空 |
 | `mkt.lkcoffee.com/webdialog`（明文 HTML） | `popAds` | 弹窗页面直接换成空白 HTML（**不 REJECT**，避免 App 报网络错误） |
 | `m.lkcoffee.com` 旧网关 `growUp/main`、`member/exchange/page` | `legacy` | 明文改写：清空成长中心弹窗 `popTitle`、兑换页换成 `{"status":"SUCCESS"}` |
@@ -218,11 +218,10 @@ mineAds    = switch,true,type=boolean,tag=我的页优惠券红点,desc=
 legacy     = switch,true,type=boolean,tag=旧版网关兼容,desc=
 homeExtra  = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=
 aggressive = switch,false,type=boolean,tag=首页/我的页模块清单（高风险，广告残留多半在这）,desc=
-amsAd      = switch,true,type=boolean,tag=广告系统版本接口,desc=
 deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局配置，高风险）,desc=
 ```
 
-（实际文件里每行都带完整的中文 `desc=` 说明；这里为了对齐省略）
+（共 7 个开关；实际文件里每行都带完整的中文 `desc=` 说明，这里为了对齐省略）
 
 `homeExtra` / `aggressive` / `deep` 默认关（详细原因见下面「已知局限」第 5 条）。
 
@@ -231,7 +230,7 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 1. **App 升级换密钥后旧密文可能失效**。`LK_EMPTY` 是与 `x-lk-akv` 版本绑定的抓包产物；升级后若广告回来、或首页整块空白，重新抓一条同族「空成功」响应把脚本里的 `LK_EMPTY` 换掉即可（320 字符）。
 2. 因为是整包替换，接口里**非广告字段也会一并清空**（只对上面列出的展示位接口这么做，不影响下单/支付/门店/优惠券本身）。
 3. 首次使用需信任证书并开启 MITM；`[Mitm] hostname` 只有 `capi.lkcoffee.com`, `ecapi.lkcoffee.com`, `mkt.lkcoffee.com`, `m.lkcoffee.com` 四个主机（最后一个只为 `legacy` 旧网关留的，新版已不走）。
-4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例跑 299 条断言，0 失败）。
+4. 离线回归：`lk_selftest.js`（用抓包数据 + 旧网关合成样例跑 298 条断言，0 失败）。
 5. `homeExtra` / `aggressive` / `deep` 默认关：这几类接口除了广告还挂着真实功能模块，整包清空有可能出现空白区块或掉功能。想要更激进就在插件参数里打开，出现异常见得关回去。
 6. 与本仓库以外的手写瑞幸规则（例如奶思 `AD.plugin` 的瑞幸段）**不要同时开**：同一 URL 命中两条响应脚本时只有一个生效，`mock("json",…)` 写了明文反而会让 App 出问题。用本插件时把奶思那边的瑞幸段关掉即可。
 
@@ -240,18 +239,26 @@ deep       = switch,false,type=boolean,tag=深度精简（首页门店与全局�
 这是瑞幸页面自己的加载顺序造成的，不是插件没生效：
 
 1. 启动阶段先回的是小接口（`carousel` / `adposNew` / `effect/modules` 等，一条几百字节～几 KB），插件把它们替成空数据，所以打开瞬间看着干净。
-2. 随后才陆续回来一批**大体积模块清单**：`sys/common/modules`（单次 25 KB，抓包里一共回了 6 次）、`sys/base/mySectionShow`（14 KB）、`sys/config/value`（8.6 KB）、`sys/sysDict`（4.4 KB）、`gatekeeper/batchmodulecontrol`（3.2 KB）、`resource/ams/v2/version/client`（广告管理系统的版本/开关下发）。
+2. 随后才陆续回来一批**大体积模块清单**：`sys/common/modules`（单次 25 KB，抓包里一共回了 6 次）、`sys/base/mySectionShow`（14 KB）、`sys/config/value`（8.6 KB）、`sys/sysDict`（4.4 KB）、`gatekeeper/batchmodulecontrol`（3.2 KB）。
 3. App 拿到这些模块清单后才把「活动/推荐/营销卡片」渲染出来 —— 这些内容之前被当成普通功能模块没动，所以看起来就是「等一会儿广告又回来了」。
 4. 抓包里 135 条请求**没有任何第三方广告 SDK 域名**，广告素材全部来自 `img0x.luckincoffeecdn.com` 的 CDN 图片，图片只是在渲染模块清单时被拉取，把上游模块清掉才是正确做法。
 
-所以本版新增两个开关：
-
-- `amsAd`（**默认开**）：清 `resource/ams/v2/version/client`。这条就是广告管理系统自己，先关它风险最低。
-- `deep`（**默认关**）：清首页门店（`homeshop` / `prevhomeshop`）、定位（`sys/base/location`）、全局配置（`sys/config/value`）、字典（`sysDict`）、模块开关（`batchmodulecontrol`）、AB 分组（`abtest/activeinfos`）。这些接口也参与广告/模块下发，但同时挂着点单功能，默认不敢开。
+所以本版新增了 `deep` 开关（**默认关**）：清首页门店（`homeshop` / `prevhomeshop`）、定位（`sys/base/location`）、全局配置（`sys/config/value`）、字典（`sysDict`）、模块开关（`batchmodulecontrol`）、AB 分组（`abtest/activeinfos`）。这些接口也参与广告/模块下发，但同时挂着点单功能，默认不敢开。
 
 如果还有残留，建议按风险从小到大手动试：`aggressive`（通用模块/我的页模块）→ `deep`（门店/配置）。开了页面变空就关回去；改完在 Loon 里刷新/重装插件生效。
 
 也可以自查：复现后看 Loon → 日志，搜 `Luckin`。能看到两类行：`Luckin xxx -> 整包替换为空响应 /resource/m/…`（已拦）和 `Luckin xxx 开关 xxx 关闭，放行 /resource/m/…`（被开关放行，就是它）。把放行的接口名发我，就能把它归到一个新开关里。
+
+### 为什么会闪退？（重要）
+
+一句话：**不要给「不同密钥族」的接口喂 `LK_EMPTY`。**
+
+- `LK_EMPTY` 来自 `abtest/activeinfos` 那一族，密文固定以 `sjGdP6Ka-rarKkNiKWMi4WFdoWKe81zVGGMmJ8s1` 开头。同一族（几十个接口）互相换着用都没事，App 能正常解出「空数据成功」。
+- 但 `resource/ams/v2/version/client`（广告 SDK 的版本/开关下发）的响应是 `DLYsYZrcS_Kr93Ej3VaeZGNGFanm36xKmuEdbh_vf1nggmXaV0EXamR7v446…` 开头，**前缀完全不同、长度 640 字符** —— 是另一套密钥加密的。塞进 `LK_EMPTY`，App 用自己那把钥匙解出一堆垃圾，JSON 解析直接就崩了；而该接口在启动时就会被请求，表现就是「一打开就闪退」。
+- 因此这一条**已从插件和脚本里彻底删除**，也不会再作为开关提供。脚本现在还会对每条替换前的原 body 做家族比对，若不同族会在日志里打上「密文族不同!」提示。
+- 同类情况还有一条 `promotion/myself/membercouponredspot`（364 字符，前缀也不同）：它是「我的」页优惠券红点，老版本就已经在清，实测只会让红点消失、不会崩，所以 `mineAds` 保留不动；如果哪天它引发异常，把它关掉即可。
+
+> 如果你装的还是带 `amsAd` 的旧版：在 Loon → 插件 → 瑞幸咖啡 App 净化 → 参数里把「广告系统版本接口」关掉（或者整个插件先停用），再打开 App 就恢复了。新版已经不再包含这个开关。
 
 ### 使用
 

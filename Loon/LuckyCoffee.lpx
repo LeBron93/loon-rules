@@ -1,5 +1,5 @@
 #!name=瑞幸咖啡 App 净化
-#!desc=精简瑞幸咖啡（com.bjlc.luckycoffee / 抓包头里是 LUCKIN_IOS）首页与我的页。瑞幸的业务接口响应体是 App 层加密串（实测为 AES-ECB 块结构，密钥随版本下发），插件内既解不开也加密不回去，所以采用「整包替换」：把抓包得到的同族「空数据成功」密文原样返回，App 用它自带的密钥解出来就是一条 code 正常的空响应，首页轮播、广告位、视觉特效、背景图、推荐门店、礼品卡推荐、弹窗商品推荐、我的页优惠券红点自然消失。明文弹出页 mkt.lkcoffee.com/webdialog 直接改写成空白页。另外兼容 AD.plugin「瑞幸咖啡」段里旧版网关 m.lkcoffee.com 的两条规则（成长中心弹窗标题、兑换页），并屏蔽几处纯上报域名（Sentry 崩溃日志、数盟设备指纹、高德 SDK 日志、支付宝日志网关）。AI 按钮与成长任务入口、通用模块/我的页模块属高风险项，默认关闭。注意：App 升级换密钥后旧密文可能失效，届时重新抓包替换脚本里的 LK_EMPTY 即可。
+#!desc=精简瑞幸咖啡（com.bjlc.luckycoffee / 抓包头里是 LUCKIN_IOS）首页与我的页。瑞幸的业务接口响应体是 App 层加密串（实测为 AES-ECB 块结构，密钥随版本下发），插件内既解不开也加密不回去，所以采用「整包替换」：把抓包得到的同族「空数据成功」密文原样返回，App 用它自带的密钥解出来就是一条 code 正常的空响应，首页轮播、广告位、视觉特效、背景图、推荐门店、礼品卡推荐、弹窗商品推荐、我的页优惠券红点自然消失。明文弹出页 mkt.lkcoffee.com/webdialog 直接改写成空白页。另外兼容 AD.plugin「瑞幸咖啡」段里旧版网关 m.lkcoffee.com 的两条规则（成长中心弹窗标题、兑换页），并屏蔽几处纯上报域名（Sentry 崩溃日志、数盟设备指纹、高德 SDK 日志、支付宝日志网关）。AI 按钮与成长任务入口、通用模块/我的页模块、首页门店与全局配置属高风险项，默认关闭。广告系统版本接口 resource/ams/v2/version/client 默认清空，可用 amsAd 开关。注意：App 升级换密钥后旧密文可能失效，届时重新抓包替换脚本里的 LK_EMPTY 即可。
 #!author=LeBron93
 #!homepage=https://github.com/LeBron93/loon-rules
 #!date=2026-12-21
@@ -11,7 +11,9 @@ popAds = switch,true,type=boolean,tag=弹窗广告,desc=弹窗弹出页改写为
 mineAds = switch,true,type=boolean,tag=我的页优惠券红点,desc=清空我的页优惠券红点接口
 legacy = switch,true,type=boolean,tag=旧版网关兼容,desc=处理旧版 m.lkcoffee.com 网关的成长中心弹窗标题与兑换页（新版抓包已不走该主机 关掉无妨）
 homeExtra = switch,false,type=boolean,tag=首页额外入口（高风险）,desc=清空 AI 按钮与成长任务入口 默认关闭 若首页出现空白区块请保持关闭
-aggressive = switch,false,type=boolean,tag=通用模块整包替换（高风险）,desc=清空 sys/common/modules、sys/base/mySectionShow、sys/homePage/contactor/modules 默认关闭 开启后可能白屏或掉功能
+aggressive = switch,false,type=boolean,tag=首页/我的页模块清单（高风险，广告残留多半在这）,desc=清空 sys/common/modules、sys/base/mySectionShow、sys/homePage/contactor/modules 这三个是首页和我的页的模块清单（抓包里单次 25KB / 14KB）广告残留多半来自这里 默认关闭 开启后页面可能变空 变空就关回来
+amsAd = switch,true,type=boolean,tag=广告系统版本接口,desc=清空 resource/ams/v2/version/client（广告管理系统的版本/开关下发）
+deep = switch,false,type=boolean,tag=深度精简（首页门店与全局配置，高风险）,desc=额外清空 sys/base/homeshop、sys/base/prevhomeshop、sys/base/location、sys/config/value、sys/sysDict、gatekeeper/batchmodulecontrol、abtest/activeinfos 可能影响首页门店与点单 建议先试 aggressive 再试它
 
 [Rule]
 DOMAIN, sentry.lkcoffee.com, REJECT
@@ -22,10 +24,11 @@ URL-REGEX, ^https?:\/\/iuni\.telecome\.cn\/i\/(idaa|idcc|mdna)\/, REJECT
 URL-REGEX, ^https?:\/\/dualstack-restios\.amap\.com\/sdk\/compliance\/params, REJECT
 
 [Script]
-http-response ^https?:\/\/capi\.lkcoffee\.com\/resource\/m\/(sys\/app\/(carousel|adposNew)|sys\/visual\/effect\/modules|sys\/base\/(getBackgroundConf|mySectionShow)|sys\/location\/pushshop|sys\/common\/modules|sys\/homePage\/contactor\/modules|promotion\/giftCard\/topPage|promotion\/myself\/membercouponredspot|aigc\/showAIButton|growUp\/growUpEnter) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.js,requires-body=true,timeout=60,tag=瑞幸_业务接口,enable=true,argument={homeAds,popAds,mineAds,legacy,homeExtra,aggressive}
-http-response ^https?:\/\/ecapi\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.js,requires-body=true,timeout=60,tag=瑞幸_弹窗商品,enable=true,argument={popAds}
-http-response ^https?:\/\/mkt\.lkcoffee\.com\/webdialog script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.js,requires-body=true,timeout=60,tag=瑞幸_弹窗页,enable=true,argument={popAds}
-http-response ^https?:\/\/m\.lkcoffee\.com\/(capi\/resource\/m\/growUp\/main|ecapi\/resource\/m\/member\/exchange\/page) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckinCoffee.js,requires-body=true,timeout=60,tag=瑞幸_旧版网关,enable=true,argument={legacy}
+http-response ^https?:\/\/capi\.lkcoffee\.com\/resource\/m\/(sys\/app\/(carousel|adposNew)|sys\/visual\/effect\/modules|sys\/base\/(getBackgroundConf|mySectionShow|homeshop|prevhomeshop|location)|sys\/location\/pushshop|sys\/common\/modules|sys\/homePage\/contactor\/modules|sys\/config\/value|sys\/sysDict|gatekeeper\/batchmodulecontrol|abtest\/activeinfos|promotion\/giftCard\/topPage|promotion\/myself\/membercouponredspot|aigc\/showAIButton|growUp\/growUpEnter) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js,requires-body=true,timeout=60,tag=瑞幸_业务接口,enable=true,argument={homeAds,popAds,mineAds,legacy,homeExtra,aggressive,deep}
+http-response ^https?:\/\/capi\.lkcoffee\.com\/resource\/ams\/v2\/version\/client script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js,requires-body=true,timeout=60,tag=瑞幸_广告系统,enable=true,argument={amsAd}
+http-response ^https?:\/\/ecapi\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js,requires-body=true,timeout=60,tag=瑞幸_弹窗商品,enable=true,argument={popAds}
+http-response ^https?:\/\/mkt\.lkcoffee\.com\/webdialog script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js,requires-body=true,timeout=60,tag=瑞幸_弹窗页,enable=true,argument={popAds}
+http-response ^https?:\/\/m\.lkcoffee\.com\/(capi\/resource\/m\/growUp\/main|ecapi\/resource\/m\/member\/exchange\/page) script-path=https://raw.githubusercontent.com/LeBron93/loon-rules/main/Loon/LuckyCoffee.js,requires-body=true,timeout=60,tag=瑞幸_旧版网关,enable=true,argument={legacy}
 
 [Mitm]
 hostname = capi.lkcoffee.com, ecapi.lkcoffee.com, mkt.lkcoffee.com, m.lkcoffee.com

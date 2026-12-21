@@ -35,7 +35,9 @@ const LK_GROUPS = {
   mineAds: { on: true, desc: "我的页优惠券红点" },
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
-  aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" }
+  amsAd: { on: true, desc: "广告系统版本接口 resource/ams/v2/version/client" },
+  aggressive: { on: false, desc: "整包替换通用模块/我的页模块（可能白屏）" },
+  deep: { on: false, desc: "首页门店/全局配置/字典/模块开关（可能影响点单）" }
 };
 
 // 接口 -> 所属开关。只有命中的接口才会被处理，其它一律原样放行。
@@ -56,7 +58,15 @@ const LK_RULES = [
   { key: "homeExtra", name: "成长任务入口", re: /capi\.lkcoffee\.com\/resource\/m\/growUp\/growUpEnter/i },
   { key: "aggressive", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i },
   { key: "aggressive", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i },
-  { key: "aggressive", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i }
+  { key: "aggressive", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i },
+  { key: "amsAd", name: "广告系统版本", re: /capi\.lkcoffee\.com\/resource\/ams\/v2\/version\/client/i },
+  { key: "deep", name: "首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/homeshop/i },
+  { key: "deep", name: "上次首页门店", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/prevhomeshop/i },
+  { key: "deep", name: "定位信息", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/location/i },
+  { key: "deep", name: "全局配置", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/config\/value/i },
+  { key: "deep", name: "系统字典", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/sysDict/i },
+  { key: "deep", name: "模块开关", re: /capi\.lkcoffee\.com\/resource\/m\/gatekeeper\/batchmodulecontrol/i },
+  { key: "deep", name: "AB 分组", re: /capi\.lkcoffee\.com\/resource\/m\/abtest\/activeinfos/i }
 ];
 
 const LK_STATUS_SUCCESS = '{"status":"SUCCESS"}';
@@ -65,6 +75,15 @@ function lkLog(s) {
   try {
     console.log("Luckin " + s);
   } catch (e) {}
+}
+
+// 日志里只打 host+path，去掉又长又抖的 query，方便在 Loon 日志里 grep。
+function lkShort(url) {
+  try {
+    return String(url).replace(/^https?:\/\//i, "").split("?")[0].slice(0, 96);
+  } catch (e) {
+    return "";
+  }
 }
 
 function lkIsObj(v) {
@@ -108,11 +127,12 @@ function lkArg(key) {
 }
 
 // 只认「长得像密文」的响应体，明文 JSON / 空体 / 报错页一律不碰，避免误伤。
+// 容错：先剥掉所有空白（密文可能被折行），并允许 base64 标准字符 + / 与 = 补位。
 function lkLooksEncrypted(body) {
   if (typeof body !== "string") return false;
-  const s = body.trim();
+  const s = body.replace(/\s+/g, "");
   if (s.length < 64) return false;
-  return /^[A-Za-z0-9_-]+={0,2}$/.test(s);
+  return /^[A-Za-z0-9+/_-]+={0,2}$/.test(s);
 }
 
 // 明文 JSON 的改写（只在规则声明了 plain 时才有意义）；返回 null 表示不改。
@@ -174,23 +194,23 @@ function lkCleanHeaders(h) {
     }
   }
   if (!rule) {
-    lkLog("未匹配规则，放行 " + url.slice(0, 80));
+    lkLog("未匹配规则，放行 " + lkShort(url));
     $done({});
     return;
   }
   if (!lkArg(rule.key)) {
-    lkLog(rule.name + " 开关 " + rule.key + " 关闭，放行");
+    lkLog(rule.name + " 开关 " + rule.key + " 关闭，放行 " + lkShort(url));
     $done({});
     return;
   }
 
   const encrypted = lkLooksEncrypted(body);
 
-  // 2a) 明文响应：只有声明了 plain 的规则才动，其它一律放行
+  // 2a) 明文响应：只有规则声明了 plain 策略才改写（没声明说明这接口本来就不是明文，别乱动）
   if (!encrypted) {
     const fixed = rule.plain ? lkPlainFix(body, rule.plain) : null;
     if (fixed !== null && fixed !== body) {
-      lkLog(rule.name + " -> 明文改写（原 " + body.trim().length + " 字符）");
+      lkLog(rule.name + " -> 明文改写 " + lkShort(url) + "（原 " + body.trim().length + " 字符）");
       try {
         $done({ body: fixed, headers: lkCleanHeaders(headers) });
       } catch (e) {
@@ -199,18 +219,18 @@ function lkCleanHeaders(h) {
       }
       return;
     }
-    lkLog(rule.name + " 响应体不像密文（len=" + (body ? body.length : 0) + "），放行");
+    lkLog(rule.name + " 响应体不像密文 " + lkShort(url) + "（len=" + (body ? body.length : 0) + "），放行");
     $done({});
     return;
   }
 
   // 2b) 密文响应：整包替换成空数据成功密文
-  if (body.trim() === LK_EMPTY) {
-    lkLog(rule.name + " 已是空响应，无需改写");
+  if (body.replace(/\s+/g, "") === LK_EMPTY) {
+    lkLog(rule.name + " 已是空响应，无需改写 " + lkShort(url));
     $done({});
     return;
   }
-  lkLog(rule.name + " -> 整包替换为空响应（原 " + body.trim().length + " 字符）");
+  lkLog(rule.name + " -> 整包替换为空响应 " + lkShort(url) + "（原 " + body.trim().length + " 字符）");
   try {
     $done({ body: LK_EMPTY, headers: lkCleanHeaders(headers) });
   } catch (e) {

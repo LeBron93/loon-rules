@@ -3,6 +3,7 @@
 // 差异：在 QX 原逻辑上额外做了几处“界面精简”：待收货/待使用等信息流 scene、我的页的「我的服务」区块、
 // 首页顶部促销横幅（newSimplifiedPromotionArea 等）、入口规则横幅、订单页顶部免单横幅、饿了么/购物车横幅等。
 // 首页「猜你喜欢」信息流：feedguess.meituan.com/group/v2/recommend/homepage/city/<id>（不在 /lycoris/scene/ 下）。
+// 首页下半部分的外卖信息流：wmapi-mt.meituan.com/mtapi/v6/home/feeds/tabs（外卖商家卡片流）与 .../feeds/rcmdboard（横排双窗推荐位）。
 // 钱包默认原样保留；只有插件参数 walletOptimize 打开时，才清空「我的钱包」里的金融入口 bizEntrances。
 // 逻辑与 QX 原脚本一致，只额外加了 console.log（前缀 MTQX）便于在 Loon 日志里核对是否命中。
 
@@ -14,6 +15,10 @@ const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154", "dsh_feed_2506"
 const mtqxFeedSceneRe = /(^|_)feed/i;
 // 首页「猜你喜欢」信息流接口（feedguess…/group/v2/recommend/homepage/city/<id>）
 const mtqxHomeFeedRe = /\/group\/v2\/recommend\/homepage\//;
+// 外卖首页信息流（wmapi-mt.meituan.com/mtapi/v6/home/feeds/*）
+const mtqxWmTabsRe = /\/mtapi\/v6\/home\/feeds\/tabs/;
+const mtqxWmRcmdRe = /\/mtapi\/v6\/home\/feeds\/rcmdboard/;
+const mtqxWmFeedRe = /\/mtapi\/v6\/home\/feeds\//;
 const mtqxMineHide = ["mine_cross_recommend", "mine_serviceV3"];
 const mtqxSearchHide = ["EntranceHotwordsV2Hotwords", "EntranceHotwordsV2ContentCard"];
 // 首页顶部大促/促销横幅（aggroup/homepage/display 各模块 proxyData.resourcesMap 下）
@@ -102,6 +107,45 @@ function mtqxHomeFeed(obj) {
   obj.topData = [];
   obj.bottomData = [];
   obj.bottom = true;
+  if (!mtqxIsObj(obj.ext)) obj.ext = {};
+  obj.ext.forbidByExp = true;
+  return true;
+}
+
+// 外卖首页信息流 · tabs（wmapi-mt.meituan.com/mtapi/v6/home/feeds/tabs）
+// 结构：data.module_list[] 是整块外卖商家卡片（module_id 形如 intent_type_new_page_single_poi_card_11_8008），
+// data.json_data.page 控制翻页；data.module_tabs（首页频道 tab）与 data.module_list_header（筛选栏）必须保留。
+function mtqxWmTabs(obj) {
+  if (!mtqxIsObj(obj) || !mtqxIsObj(obj.data)) return false;
+  const d = obj.data;
+  let changed = false;
+  if (Array.isArray(d.module_list) && d.module_list.length) {
+    mtqxLog("外卖首页卡片去掉 " + d.module_list.length + " 个模块");
+    d.module_list = [];
+    changed = true;
+  }
+  const page = mtqxIsObj(d.json_data) ? d.json_data.page : null;
+  if (mtqxIsObj(page)) {
+    if (page.has_next_page !== false) { page.has_next_page = false; changed = true; }
+    if (page.has_fallback_card === true) { page.has_fallback_card = false; changed = true; }
+  }
+  if (!changed) return false;
+  if (!mtqxIsObj(obj.ext)) obj.ext = {};
+  obj.ext.forbidByExp = true;
+  return true;
+}
+
+// 外卖首页信息流 · rcmdboard（.../mtapi/v6/home/feeds/rcmdboard）
+// 结构：data.module_list[] 里 module_id 以 rcmd_ 开头的是推荐模块（rcmd_horizontal_double_windows = 横排双窗推荐位，
+// 内容为「拼好饭精选」等商品流）；wm_home_head_hot_search / wm_home_head_poi_category /
+// home_little_fast_bar_component 是热词、分类、快捷栏，保留。
+function mtqxWmRcmd(obj) {
+  if (!mtqxIsObj(obj) || !mtqxIsObj(obj.data) || !Array.isArray(obj.data.module_list)) return false;
+  const list = obj.data.module_list;
+  const kept = list.filter(m => !(mtqxIsObj(m) && typeof m.module_id === "string" && m.module_id.indexOf("rcmd_") === 0));
+  if (kept.length === list.length) return false;
+  mtqxLog("外卖首页推荐位去掉 " + (list.length - kept.length) + " 个模块");
+  obj.data.module_list = kept;
   if (!mtqxIsObj(obj.ext)) obj.ext = {};
   obj.ext.forbidByExp = true;
   return true;
@@ -242,6 +286,9 @@ function mtqxClearArea(root, key) {
     if (/\/aggroup\/indexTab/.test(mtqxUrl)) { name = "indexTab"; changed = mtqxTab(obj); }
     else if (/\/lycoris\/scene\//.test(mtqxUrl)) { name = "feed"; changed = mtqxFeed(obj); }
     else if (mtqxHomeFeedRe.test(mtqxUrl)) { name = "homeFeed"; changed = mtqxHomeFeed(obj); }
+    else if (mtqxWmTabsRe.test(mtqxUrl)) { name = "wmTabs"; changed = mtqxWmTabs(obj); }
+    else if (mtqxWmRcmdRe.test(mtqxUrl)) { name = "wmRcmd"; changed = mtqxWmRcmd(obj); }
+    else if (mtqxWmFeedRe.test(mtqxUrl)) { name = "wmFeed"; changed = false; }
     else if (/\/usercenter\/display/.test(mtqxUrl)) { name = "usercenter"; changed = mtqxMine(obj); }
     else if (/\/searchpage\/defaultword/.test(mtqxUrl)) { name = "defaultword"; changed = mtqxDefaultWord(obj); }
     else if (/\/searchpage\/hotword\/city\/divide\/hotrecommend\//.test(mtqxUrl)) { name = "hotrecommend"; changed = mtqxHotRecommend(obj); }

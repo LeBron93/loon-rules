@@ -62,6 +62,8 @@ const LK_EMPTY_HTML =
 // 开关名 -> { on: 默认值, desc }
 const LK_GROUPS = {
   homeAds: { on: true, desc: "首页轮播/广告位/视觉特效/背景图/推荐门店/礼品卡推荐" },
+  feed: { on: true, desc: "首页信息流（推荐饮品流整包置空，首页会变短）" },
+  myPage: { on: true, desc: "「我的」页模块清单整包置空" },
   popAds: { on: true, desc: "弹窗广告与弹窗商品推荐" },
   legacy: { on: true, desc: "旧版 m.lkcoffee.com 网关（成长中心弹窗标题/兑换页）" },
   homeExtra: { on: false, desc: "AI 按钮与成长任务入口（默认保留）" },
@@ -80,10 +82,12 @@ const LK_RULES = [
   { key: "homeAds", name: "首页背景图", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/getBackgroundConf/i, plain: "statusSuccess" },
   { key: "homeAds", name: "推荐门店推送", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/location\/pushshop/i, plain: "statusSuccess" },
   { key: "homeAds", name: "礼品卡顶部推荐", re: /capi\.lkcoffee\.com\/resource\/m\/promotion\/giftCard\/topPage/i, plain: "statusSuccess" },
+  { key: "feed", name: "首页信息流", re: /capi\.lkcoffee\.com\/resource\/core\/v2\/homepage\/homePageCoffeeList/i, plain: "statusSuccess" },
   // 下面三个模块清单端点：整包置空后 App 读不到模块 → 点底栏 tab 闪退。
-  // 2026-12-22 起归到默认关闭的 modules 开关，别挪回 homeAds。
+  // 2026-12-22 起 mySectionShow 单独归默认开启的 myPage 开关（只清「我的」页）；
+  // 剩下的通用模块与联系人模块留在默认关闭的 modules 开关里，别挪回 homeAds。
   { key: "modules", name: "通用模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/common\/modules/i, plain: "statusSuccess" },
-  { key: "modules", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i, plain: "statusSuccess" },
+  { key: "myPage", name: "我的页模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/base\/mySectionShow/i, plain: "statusSuccess" },
   { key: "modules", name: "首页联系人模块", re: /capi\.lkcoffee\.com\/resource\/m\/sys\/homePage\/contactor\/modules/i, plain: "statusSuccess" },
   { key: "popAds", name: "弹窗商品推荐", re: /(ec|c)api\.lkcoffee\.com\/resource\/m\/eorder\/product\/popAppTagProductList/i, plain: "statusSuccess" },
   // 已移除：promotion/myself/membercouponredspot（我的页优惠券红点）。

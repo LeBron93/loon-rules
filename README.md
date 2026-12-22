@@ -74,12 +74,15 @@ Loon 会缓存插件，改完在「插件」页面对该插件点一次更新/�
 - `mquic-*.meituan.com`（美团 HTTP/3 上报通道）
 - `httpdns*.meituan.com`、`dnspod.meituan.httpdns.*.qcloud.com` 及对应 HTTPDNS 服务器 IP
 
-改写（`[Script]`，11 条 `http-response`）：
+改写（`[Script]`，13 条 `http-response`）：
 
 | 接口 | 效果 |
 |---|---|
 | `apimobile…/aggroup/indexTab` | 首页 tab 去掉「视频」「小团」（保留 homepage / mine 才动手）|
 | `feedguess…/lycoris/scene/…` | 信息流清空（购物车 `gwc_feed1_2265`、我的页 `personalcenter_2154`、待收货/待使用 `dsh_feed_2506`，以及其他 scene 名带 `feed` 的场景）|
+| `feedguess…/group/v2/recommend/homepage/city/…` | 首页「猜你喜欢」信息流清空：`data` / `topData` / `bottomData` 清成空数组、`bottom` 置 `true`，再写 `ext.forbidByExp=true` 做生效标记（`title`、`feedStyle`、`apiKey` 等字段保留）|
+| `wmapi-mt…/mtapi/v6/home/feeds/tabs` | 首页下半部分的外卖商家卡片流：`data.module_list` 清空，`json_data.page.has_next_page` / `has_fallback_card` 置 `false`，频道 tab `module_tabs` 与筛选栏原样保留 |
+| `wmapi-mt…/mtapi/v6/home/feeds/rcmdboard` | 首页横排双窗推荐位（拼好饭精选等）：只删 `module_id` 以 `rcmd_` 开头的模块，热词 `wm_home_head_hot_search`、分类 `wm_home_head_poi_category`、快捷栏 `home_little_fast_bar_component` 保留 |
 | `mt-personalcenter…/usercenter/display` | 「我的」页去掉 `mine_cross_recommend` 与整个「我的服务」区块 `mine_serviceV3`（开发票/小美评审团/我的公益/员工餐/入驻美团/添加商户/工作兼职/更多工具）；「我的钱包」`mine_walletV3` 默认原样保留，只有在插件参数里打开 `walletOptimize` 开关时才清空其中的金融入口卡片 `bizEntrances` |
 | `apimobile…/searchpage/defaultword` | 搜索默认词 / 热词清空 |
 | `apimobile…/searchpage/hotword/…/hotrecommend/` | 热搜词条里的 V2 热词卡片 + AI 气泡清空 |

@@ -1,6 +1,6 @@
 // 美团 App 净化 · Loon 版
 // 移植自 Quantumult X：ZenmoFeiShi/Qx 的 MT.snippet + MT.js
-// 差异：在 QX 原逻辑上额外做了几处“界面精简”：待收货/待使用等信息流 scene、首页「猜你喜欢」信息流、我的页的「我的服务」区块、
+// 差异：在 QX 原逻辑上额外做了几处“界面精简”：待收货/待使用等信息流 scene、我的页的「我的服务」区块、
 // 首页顶部促销横幅（newSimplifiedPromotionArea 等）、入口规则横幅、订单页顶部免单横幅、饿了么/购物车横幅等。
 // 钱包默认原样保留；只有插件参数 walletOptimize 打开时，才清空「我的钱包」里的金融入口 bizEntrances。
 // 逻辑与 QX 原脚本一致，只额外加了 console.log（前缀 MTQX）便于在 Loon 日志里核对是否命中。
@@ -11,9 +11,6 @@ const mtqxKeepTabs = ["homepage", "mine"];
 const mtqxFeedScenes = ["gwc_feed1_2265", "personalcenter_2154", "dsh_feed_2506"];
 // 兜底：scene 名里带 feed 的（dsh_feed_2506 之外的待收货/待使用、我的页等信息流分页场景）一并清空
 const mtqxFeedSceneRe = /(^|_)feed/i;
-// 首页「猜你喜欢」信息流：feedguess.meituan.com/group/v2/recommend/homepage/city/<cityId>
-// 注意它不在 /lycoris/scene/ 下，需要单独一条分支
-const mtqxHomeFeedRe = /\/group\/v2\/recommend\/homepage\//;
 const mtqxMineHide = ["mine_cross_recommend", "mine_serviceV3"];
 const mtqxSearchHide = ["EntranceHotwordsV2Hotwords", "EntranceHotwordsV2ContentCard"];
 // 首页顶部大促/促销横幅（aggroup/homepage/display 各模块 proxyData.resourcesMap 下）
@@ -87,28 +84,6 @@ function mtqxFeed(obj) {
   obj.bottom = true;
   if (!mtqxIsObj(obj.ext)) obj.ext = {};
   obj.ext.forbidByExp = true;
-  return true;
-}
-
-// 首页「猜你喜欢」信息流：把 data / topData / bottomData 清空并置 bottom=true 阻止继续翻页。
-// 本来就没有内容的响应原样放行（不写入指纹，避免给客户端塞无用字段）。
-function mtqxHomeFeed(obj) {
-  if (!mtqxIsObj(obj)) return false;
-  let n = 0;
-  ["data", "topData", "bottomData"].forEach(function (k) {
-    if (Array.isArray(obj[k])) {
-      n += obj[k].length;
-      obj[k] = [];
-    }
-  });
-  if (!n) {
-    mtqxLog("首页信息流本来就没有内容");
-    return false;
-  }
-  obj.bottom = true;
-  if (!mtqxIsObj(obj.ext)) obj.ext = {};
-  obj.ext.forbidByExp = true;
-  mtqxLog("首页信息流清空 " + n + " 项");
   return true;
 }
 
@@ -246,7 +221,6 @@ function mtqxClearArea(root, key) {
   try {
     if (/\/aggroup\/indexTab/.test(mtqxUrl)) { name = "indexTab"; changed = mtqxTab(obj); }
     else if (/\/lycoris\/scene\//.test(mtqxUrl)) { name = "feed"; changed = mtqxFeed(obj); }
-    else if (mtqxHomeFeedRe.test(mtqxUrl)) { name = "homeFeed"; changed = mtqxHomeFeed(obj); }
     else if (/\/usercenter\/display/.test(mtqxUrl)) { name = "usercenter"; changed = mtqxMine(obj); }
     else if (/\/searchpage\/defaultword/.test(mtqxUrl)) { name = "defaultword"; changed = mtqxDefaultWord(obj); }
     else if (/\/searchpage\/hotword\/city\/divide\/hotrecommend\//.test(mtqxUrl)) { name = "hotrecommend"; changed = mtqxHotRecommend(obj); }
